@@ -284,7 +284,7 @@ class SettingsService extends ChangeNotifier {
     ),
     'deepseek': AiProviderBillingInfo(
       subscription: 'Kein verpflichtendes Monatsabo; API wird nach Verbrauch abgerechnet.',
-      usage: 'DeepSeek V4.1 Flash je 1 Mio. Token: Input $0,15 off-peak / $0,30 peak; Output $0,60 off-peak / $1,20 peak. Cache-Hit-Input $0,003 / $0,006. Suche/Fetch ggf. separat.',
+      usage: 'DeepSeek V4.1 Flash je 1 Mio. Token: Input USD 0,15 off-peak / USD 0,30 peak; Output USD 0,60 off-peak / USD 1,20 peak. Cache-Hit-Input USD 0,003 / USD 0,006. Suche/Fetch ggf. separat.',
       quota: 'Off-peak/peak-Preise unterscheiden sich nach UTC-Zeitfenster. Verbrauch wird vom Anbieter-Guthaben abgezogen.',
       privacy: 'Cloud-Anbieter: Prompts werden an DeepSeek übertragen.',
       pricingUrl: 'https://api-docs.deepseek.com/quick_start/pricing/',
@@ -292,7 +292,7 @@ class SettingsService extends ChangeNotifier {
     ),
     'openai': AiProviderBillingInfo(
       subscription: 'Kein API-Monatsabo. ChatGPT Plus/Pro-Abos enthalten keine API-Nutzung; diese wird separat abgerechnet.',
-      usage: 'GPT-6 Luna je 1 Mio. Token: Input $0,10; Output $0,50; Cache-Input $0,01 (Standard, kurze Kontextlänge).',
+      usage: 'GPT-6 Luna je 1 Mio. Token: Input USD 0,10; Output USD 0,50; Cache-Input USD 0,01 (Standard, kurze Kontextlänge).',
       quota: 'Pay-as-you-go. Weitere Funktionen wie Audio, Bilder oder Tools können eigene Preise haben.',
       privacy: 'Cloud-Anbieter: Prompts werden an OpenAI übertragen; API-Abrechnung ist getrennt von ChatGPT.',
       pricingUrl: 'https://developers.openai.com/api/docs/pricing',
@@ -300,7 +300,7 @@ class SettingsService extends ChangeNotifier {
     ),
     'gemini': AiProviderBillingInfo(
       subscription: 'Kein API-Monatsabo; Nutzung nach Verbrauch. Nicht mit einem Google-One-/Gemini-App-Abo verwechseln.',
-      usage: 'Gemini 3.8 Flash je 1 Mio. Token: bis 31.12.2026 Input $0,75 / Output $3,75; ab 01.01.2027 Input $1,50 / Output $7,50. Google-Search-Grounding: 5.000 Anfragen/Monat frei, danach $14 je 1.000 Anfragen.',
+      usage: 'Gemini 3.8 Flash je 1 Mio. Token: bis 31.12.2026 Input USD 0,75 / Output USD 3,75; ab 01.01.2027 Input USD 1,50 / Output USD 7,50. Google-Search-Grounding: 5.000 Anfragen/Monat frei, danach USD 14 je 1.000 Anfragen.',
       quota: 'Thinking-Token werden als Output berechnet. Zusatzfunktionen wie Grounding können separat kosten.',
       privacy: 'Im Paid-Tier laut Google keine Verwendung der API-Inhalte zur Produktverbesserung.',
       pricingUrl: 'https://ai.google.dev/gemini-api/docs/pricing',
@@ -308,7 +308,7 @@ class SettingsService extends ChangeNotifier {
     ),
     'groq_paid': AiProviderBillingInfo(
       subscription: 'Kein verpflichtendes Monatsabo ausgewiesen; Developer-Tier mit nutzungsabhängiger Abrechnung.',
-      usage: 'GPT-OSS 120B je 1 Mio. Token: Input $0,33; Output $0,71. Free-Plan-Limits gelten hier nicht.',
+      usage: 'GPT-OSS 120B je 1 Mio. Token: Input USD 0,33; Output USD 0,71. Free-Plan-Limits gelten hier nicht.',
       quota: 'Rate-Limits sind tarif- und kontospezifisch.',
       privacy: 'Cloud-Anbieter: Prompts verlassen das Gerät.',
       pricingUrl: 'https://console.groq.com/docs/models',
