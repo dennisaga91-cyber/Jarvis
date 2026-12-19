@@ -250,7 +250,7 @@ class SettingsService extends ChangeNotifier {
 
   /// Prices and limits checked against official provider pages on 19.12.2026.
   /// API use is separate from consumer subscriptions such as ChatGPT Plus.
-  static const String providerPricingCheckedAt = '19.12.2026';
+  static const String providerPricingCheckedAt = '20.12.2026';
 
   static const Map<String, AiProviderBillingInfo> providerBilling = {
     'on_device': AiProviderBillingInfo(
@@ -270,14 +270,14 @@ class SettingsService extends ChangeNotifier {
     'openrouter_free': AiProviderBillingInfo(
       subscription: 'Free-Plan: 0 USD; kein Guthabenkauf für :free-Modelle erforderlich.',
       usage: 'Ausgewählte Free-Modelle: 0 USD Input und 0 USD Output pro 1 Mio. Token.',
-      quota: '25+ Free-Modelle; Free-Varianten typischerweise bis 20 Anfragen/Minute und 50/Tag. Verfügbarkeit und Modelllimits variieren.',
+      quota: 'Free-Varianten mit :free: 20 Anfragen/Minute und 50/Tag; nach mindestens USD 10 Guthabenkauf bis zu 1.000/Tag. openrouter/free wählt dynamisch ein kostenloses Modell; Verfügbarkeit und anbieterspezifische Limits variieren.',
       privacy: 'Cloud-Routing über OpenRouter und den jeweiligen Modellanbieter.',
       pricingUrl: 'https://openrouter.ai/collections/free-models',
     ),
     'gemini_free': AiProviderBillingInfo(
       subscription: 'Free-Tier: 0 USD; kein API-Monatsabo.',
       usage: 'Gemini 3.8 Flash: 0 USD Input und 0 USD Output im Free-Tier.',
-      quota: 'Modell-, Konto- und regionsabhängige Limits; das genaue Kontingent zeigt Google AI Studio. Bei erreichtem Free-Limit nicht automatisch auf Paid hochstufen.',
+      quota: 'Modell-, Konto- und regionsabhängige tägliche Anfragen-/Tokenlimits; genaue Limits stehen im eigenen Google AI Studio Projekt. Nicht jedes Konto/Projekt ist für Free Tier berechtigt. Bei 403/Limit nicht automatisch auf Paid hochstufen.',
       privacy: 'Wichtig: Das Google-Cloud-Projekt darf nicht auf einen abrechenbaren Tarif umgestellt sein. JARVIS kann die externe Billing-Konfiguration nicht prüfen. Google kann Inhalte im Free-Tier zur Produktverbesserung verwenden; keine sensiblen Daten senden.',
       pricingUrl: 'https://ai.google.dev/gemini-api/docs/pricing',
       requiresFreeTierConfirmation: true,
