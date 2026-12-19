@@ -260,6 +260,14 @@ class SettingsService extends ChangeNotifier {
   bool get telegramCanStart =>
       telegramToken.isNotEmpty && telegramAllowedChats.isNotEmpty;
 
+  /// Automatic screen sharing to the trusted Telegram chat is opt-in only.
+  bool get telegramShareTaskScreenshots =>
+      _prefs?.getBool('telegram_share_task_screenshots') ?? false;
+  Future<void> setTelegramShareTaskScreenshots(bool value) async {
+    await _prefs?.setBool('telegram_share_task_screenshots', value);
+    notifyListeners();
+  }
+
   Future<void> setTelegramAllowedChats(List<String> value) async {
     final trusted = value.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet().toList();
     await _prefs?.setStringList('telegram_allowed_chats', trusted);
