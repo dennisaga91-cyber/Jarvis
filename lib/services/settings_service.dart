@@ -107,7 +107,9 @@ class SettingsService extends ChangeNotifier {
     await _loadSecureSecret('ai_api_key');
     await _loadSecureSecret('telegram_token');
     await _loadSecureSecret('smart_home_ha_token');
-    await _migrateLegacyAiApiKey();
+    await _migrateLegacyAiApiKey(
+      targetProvider: previousProvider == null ? 'deepseek' : provider,
+    );
 
     final trustedChats = telegramAllowedChats;
     if (trustedChats.isEmpty) {
@@ -426,23 +428,27 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _migrateLegacyAiApiKey() async {
+  Future<void> _migrateLegacyAiApiKey({
+    required String targetProvider,
+  }) async {
     final legacyKey = _secureSecrets.remove('ai_api_key') ?? '';
     if (legacyKey.isEmpty) return;
 
-    final scopedName = _apiKeySecretName(provider);
-    if ((_secureSecrets[scopedName] ?? '').isEmpty) {
-      await _storeSecureSecret(scopedName, legacyKey);
-    }
+    final scopedName = _apiKeySecretName(targetProvider);
     try {
+      if ((_secureSecrets[scopedName] ?? '').isEmpty) {
+        await _storeSecureSecret(scopedName, legacyKey);
+      }
       await _secureStorageChannel.invokeMethod<bool>(
         'deleteSecret',
         <String, Object>{'key': 'ai_api_key'},
       );
     } catch (error) {
-      // The new provider-specific secret is already safely stored. Keeping
-      // the old encrypted duplicate is safer than losing the working key.
-      debugPrint('[SettingsService] Legacy API key cleanup failed: $error');
+      // Keep the old encrypted duplicate on migration failure and fail closed.
+      // Never reuse one provider's legacy key as a global fallback for others.
+      _secureStorageReady = false;
+      _secureStorageError = 'Legacy API key migration failed: $error';
+      debugPrint('[SettingsService] Legacy API key migration failed: $error');
     }
   }
 
