@@ -131,8 +131,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await _settings.setTelegramToken(_tokenController.text.trim());
       await _settings.setTelegramAllowedChats(
         _chatsController.text
-            .split(RegExp(r'[,\s]+'))
-            .where((s) => s.isNotEmpty)
+            .split(RegExp(r'[,\\s]+'))
+            .where((value) => value.isNotEmpty)
             .toList(),
       );
       if (_settings.telegramEnabled && _settings.telegramCanStart) {
@@ -155,7 +155,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             duration: const Duration(seconds: 2),
             behavior: SnackBarBehavior.floating,
-            shape: RoundedRe  Future<void> _saveAiSettings() async {
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+        );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Secure save failed: $error')),
+      );
+    }
+  }
+
+  Future<void> _saveAiSettings() async {
     try {
       await _settings.setBaseUrl(_baseUrlController.text);
       await _settings.setApiKey(_apiKeyController.text);
@@ -185,7 +196,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       );
     }
   }
-
 
   @override
   Widget build(BuildContext context) {
