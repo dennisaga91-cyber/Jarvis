@@ -2254,11 +2254,8 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
                 'Asks for explicit confirmation before sending messages, making calls, or executing high-impact device actions',
                 style: TextStyle(fontSize: 12),
               ),
-              value: _settings.confirmRiskyActions,
-              onChanged: (val) async {
-                await _settings.setConfirmRiskyActions(val);
-                setState(() {});
-              },
+              value: true,
+              onChanged: null,
             ),
             const Divider(height: 20),
             ListTile(
