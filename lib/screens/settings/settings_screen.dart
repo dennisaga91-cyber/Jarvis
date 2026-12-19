@@ -240,9 +240,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _formatModelBytes(int bytes) {
     if (bytes <= 0) return '0 MB';
     if (bytes >= 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+      return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GiB';
     }
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(0)} MB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(0)} MiB';
   }
 
   void _onTelegramChanged() {
@@ -747,7 +747,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Download: about 2.48 GB · Free space required: at least 2.75 GB. '
+            'Download: about 2.5 GiB · Keep at least 3.0 GiB free for download and setup. '
             'Model replies run locally after installation; live web tools still need internet. '
             'No API key or separate Ollama app is needed.',
             style: TextStyle(fontSize: 11.5, color: Colors.amber),
