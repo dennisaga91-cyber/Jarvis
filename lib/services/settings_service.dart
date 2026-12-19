@@ -45,9 +45,10 @@ class SettingsService extends ChangeNotifier {
     // built-in on-device runtime introduced in this version.
     final previousProvider = _prefs?.getString('ai_provider');
     final previousBaseUrl = _prefs?.getString('ai_base_url');
-    if (previousProvider == 'ollama' &&
-        (previousBaseUrl == null ||
-            previousBaseUrl == 'http://127.0.0.1:11434/v1')) {
+    if (previousProvider == null ||
+        (previousProvider == 'ollama' &&
+            (previousBaseUrl == null ||
+                previousBaseUrl == 'http://127.0.0.1:11434/v1'))) {
       await setProvider('on_device');
     }
 
@@ -179,7 +180,7 @@ class SettingsService extends ChangeNotifier {
     'custom': (label: 'Custom (OpenAI-compatible)', baseUrl: '', model: ''),
   };
 
-  String get provider => _prefs?.getString('ai_provider') ?? 'deepseek';
+  String get provider => _prefs?.getString('ai_provider') ?? 'on_device';
   Future<void> setProvider(String value) async {
     await _prefs?.setString('ai_provider', value);
     final preset = providers[value];
