@@ -28,12 +28,18 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // CI artifacts use a separate package ID until a private, persistent
+        // release keystore is configured. This keeps the current installation
+        // and its local data untouched during preview testing.
+        manifestPlaceholders["appLabel"] = "JARVIS"
     }
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
+            // Preview builds are side-by-side with the previously installed app.
+            // Replace this suffix only after a stable private release key is set up.
+            applicationIdSuffix = ".preview"
+            manifestPlaceholders["appLabel"] = "JARVIS Preview"
             signingConfig = signingConfigs.getByName("debug")
         }
     }
