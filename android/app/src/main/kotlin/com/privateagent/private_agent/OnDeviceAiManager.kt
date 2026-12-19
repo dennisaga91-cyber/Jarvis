@@ -300,8 +300,11 @@ class OnDeviceAiManager(context: Context) :
                 )
 
                 val conversation = activeEngine.createConversation(config)
+                // LiteRT-LM 0.20.0 exposes the completed response through
+                // Message.toString(); the text property is not present on this
+                // artifact version.
                 val response = conversation.use {
-                    it.sendMessage(userMessage).text.trim()
+                    it.sendMessage(userMessage).toString().trim()
                 }
                 if (response.isEmpty()) {
                     throw IllegalStateException("The on-device model returned an empty response.")
