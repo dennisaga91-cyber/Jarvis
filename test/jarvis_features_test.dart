@@ -976,6 +976,25 @@ ${mock}void main() {
       expect(report.totalDevicesFound, 4);
       expect(report.securityScore, 85);
       expect(report.vulnerabilities.first, contains('RTSP Video feed'));
+
+      final failedReport = NetworkAuditReport(
+        localIp: 'Unavailable',
+        subnetPrefix: 'Subnet unavailable',
+        totalDevicesFound: 0,
+        devices: const [],
+        securityScore: -1,
+        vulnerabilities: const [
+          'Network scan failed; no security assessment is available.',
+        ],
+        scanDurationMs: 0,
+        isSuccessful: false,
+        errorMessage: 'permission denied',
+        auditedAt: DateTime.now(),
+      );
+      expect(failedReport.isSuccessful, isFalse);
+      expect(failedReport.devices, isEmpty);
+      expect(failedReport.securityScore, -1);
+      expect(failedReport.errorMessage, 'permission denied');
     });
 
     test('9. JarvisIntent.fallback routes all 9 superpowers to correct intents', () {
