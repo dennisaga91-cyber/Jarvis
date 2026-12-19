@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -11,7 +12,8 @@ import 'package:private_agent/services/settings_service.dart';
 import 'package:private_agent/services/voice_service.dart';
 import 'package:private_agent/services/workflow_service.dart';
 
-void main() {
+${mock}void main() {
+  setUpAll(_installSecureStorageMock);
   group('TaskStep parsing', () {
     test('parses a plain JSON object', () {
       final step = TaskStep.tryParse(
