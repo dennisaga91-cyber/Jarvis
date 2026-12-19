@@ -1,11 +1,11 @@
-# Jarvis – technische Sicherheitsprüfung und Status
+# JARVIS – technische Sicherheitsprüfung und Status
 
-**Stand:** 19.12.2026  
+**Stand:** 20.12.2026  
 **Repository:** `dennisaga91-cyber/Jarvis` (Fork von `AbuZar-Ansarii/Jarvis`)  
 **App:** J.A.R.V.I.S. / PrivateAgent  
-**Arbeitsstand:** PR #6 – Sicherheitsmaßnahmen und CI-Korrekturen; noch nicht als finale S25-Geräteabnahme bestätigt.
+**Arbeitsstand:** PR #6 – Sicherheitsmaßnahmen, lokale KI, Anbieter-Kostenkontrolle und Android-CI. Die finale Geräteabnahme auf dem Samsung S25 steht noch aus.
 
-## 1. Bereits im aktuellen Sicherheitszweig umgesetzt
+## 1. Im aktuellen Arbeitszweig umgesetzt
 
 ### Android Keystore für Zugangsdaten
 
@@ -14,17 +14,50 @@ Dateien: `MainActivity.kt`, `settings_service.dart`, `AndroidManifest.xml`
 - API-Key, Telegram-Bot-Token und Home-Assistant-Token werden über einen nativen Android-MethodChannel mit AES-GCM verschlüsselt.
 - Der AES-Schlüssel wird im Android Keystore erzeugt und ist nicht exportierbar.
 - Bereits gespeicherte Klartextwerte werden beim App-Start in den verschlüsselten Speicher migriert und nach erfolgreicher Übernahme aus den alten SharedPreferences entfernt.
-- Schlägt die Migration fehl, lädt Jarvis den betroffenen Klartextwert nicht als aktiven Zugangsschlüssel. In den Einstellungen erscheint eine Warnung.
+- Schlägt die Migration fehl, lädt JARVIS den betroffenen Klartextwert nicht als aktiven Zugangsschlüssel. In den Einstellungen erscheint eine Warnung.
 - Die verschlüsselten Zugangsdaten werden von Android-Cloud-Backup und Geräteübertragung ausgeschlossen.
+- KI-API-Schlüssel werden getrennt je Anbieter gespeichert. Der Wechsel zwischen OpenAI, DeepSeek, Gemini oder anderen Anbietern überschreibt nicht den jeweils anderen Schlüssel.
+- Ein alter einzelner API-Schlüssel wird dem zuvor eingestellten Anbieter zugeordnet. Er wird nicht automatisch für andere Anbieter wiederverwendet.
 
 Die Lösung ist erst nach einem erfolgreichen Android-Build und einem Starttest auf dem Samsung S25 endgültig bestätigt. Bei einer fehlgeschlagenen Migration müssen Zugangsdaten gegebenenfalls erneut eingegeben werden.
+
+### KI-Auswahl, Preise und Ausgabenschutz
+
+Dateien: `settings_service.dart`, `settings_screen.dart`, `ai_service.dart`
+
+- Der integrierte lokale Anbieter **Gemma 4 E2B** ist die Standardauswahl. Der Modell-Download wird erst nach ausdrücklichem Start in den Einstellungen ausgelöst.
+- Zusätzlich gibt es getrennte Cloud-Presets für kostenlose Tarife (Groq Free, OpenRouter Free und Gemini Free) und nutzungsabhängige bezahlte APIs (DeepSeek, OpenAI, Gemini Paid und Groq Developer).
+- Die Einstellungen zeigen Abo- bzw. API-Abrechnungsmodell, Usage-Preise, Kontingente, Datenschutzhinweise, offizielle Preis-/Limitseiten und den Prüfstand der Preisinformationen.
+- Ein ChatGPT-, Gemini- oder anderes Verbraucher-Abo wird nicht mit der jeweiligen API-Abrechnung gleichgesetzt.
+- Kostenpflichtige API-Anfragen sind standardmäßig gesperrt. Die Freigabe erfolgt einzeln und anbieterbezogen nach Anzeige von Abo- und Usage-Informationen. Ein Anbieterwechsel entzieht diese Freigabe.
+- Bei Groq Free und Gemini Free muss zusätzlich bestätigt werden, dass das externe Konto/Projekt im Gratis-Tarif bleibt. JARVIS kann eine spätere Tarifänderung direkt auf der Website des Anbieters nicht erkennen.
+- Preisegebundene Anbieter-Presets halten Modell-ID und API-Endpunkt fest, damit die angezeigten Preise nicht durch eine abweichende Modell-ID verfälscht werden.
+- Ein eigener Endpunkt mit unbekanntem Preis bleibt gesperrt, bis verifizierte Kosteninformationen hinterlegt sind.
+- Keine automatische Aufladung und kein stiller Wechsel in einen kostenpflichtigen Tarif.
+
+**Preisprüfung:** 20.12.2026. Anbieter können Preise und Kontingente jederzeit ändern. Vor einer kostenpflichtigen Nutzung ist daher immer die verlinkte offizielle Preisseite zu prüfen.
+
+### Lokale KI und multimodale Eingabe
+
+Dateien: `OnDeviceAiManager.kt`, `ai_service.dart`, `vision_perception_service.dart`, `android/app/build.gradle.kts`
+
+- Die App verwendet Googles LiteRT-LM Android Runtime. Das Modell `Gemma 4 E2B` wird separat heruntergeladen und im app-eigenen privaten Speicher abgelegt; es liegt nicht im APK.
+- Der Download ist resumierbar und wird vor Aktivierung anhand einer fest hinterlegten SHA-256-Prüfsumme verifiziert. Vor dem Download werden mindestens 3,25 GB freier Speicher verlangt; die Modelldatei ist ungefähr 2,48 GB groß.
+- Textanfragen laufen nach dem Download ohne API-Key und ohne Ollama-App oder lokalen Server auf dem Telefon.
+- Der vorhandene „Jarvis Eye“-Kamerapfad kann Bildbytes an den lokalen Gemma-4-Pfad übergeben. Im On-device-Modus wird dafür keine Cloud-API aufgerufen.
+- Der lokale Android-Pfad ist auf LiteRT-LM 0.21.0 aktualisiert und aktiviert Text-, Vision- und Audio-Backends. GPU wird für Text/Vision versucht; bei einem Initialisierungsfehler wird auf CPU für Text, Vision und Audio zurückgefallen.
+- Eine lokale Audio-Clip-Schnittstelle nimmt Audio-Bytes entgegen. **Eine eigene Mikrofon-Aufnahmefunktion mit sichtbarer Aufnahme-Steuerung ist noch nicht angebunden.** Die bestehende Android-Spracherkennung bleibt davon getrennt.
+- Fehler bei der Bildanalyse werden nicht mehr als erfolgreiche Analyse ausgegeben, sondern als Fehler an den aufrufenden Dienst weitergereicht.
+- Live-Web-Werkzeuge benötigen weiterhin Internet. Auch Offline-Spracherkennung hängt von den installierten Android-Sprachpaketen und dem Geräteverhalten ab.
+
+Die multimodalen Übergaben sind im Quellcode und durch Channel-Tests abgedeckt. Die tatsächliche Bild-/Audio-Inferenz auf dem Samsung S25 ist noch nicht durch eine Geräteabnahme bestätigt.
 
 ### Telegram-Zugriff und Bildschirmdaten
 
 Dateien: `telegram_service.dart`, `settings_service.dart`, `settings_screen.dart`, `main.dart`
 
 - Die automatische Erstkopplung des ersten beliebigen Telegram-Chats wurde entfernt.
-- Nur Chat-IDs, die der Besitzer ausdrücklich in Jarvis einträgt, dürfen Befehle senden.
+- Nur Chat-IDs, die der Besitzer ausdrücklich in JARVIS einträgt, dürfen Befehle senden.
 - Der Telegram-Dienst startet nicht ohne Bot-Token und mindestens eine freigegebene Chat-ID.
 - Ein manueller `/screenshot`-Befehl verlangt eine Bestätigung direkt auf dem Gerät.
 - Automatische Screenshots nach Fernsteuerungsaufgaben sind standardmäßig ausgeschaltet und müssen separat in den Einstellungen aktiviert werden.
@@ -36,7 +69,7 @@ Dateien: `security_alert_service.dart`, `task_executor.dart`, `jarvis_service.da
 
 - Voice-, Telegram- und Overlay-Aufgaben laufen durch eine gemeinsame Bestätigungsschranke.
 - Nachrichtenversand, Anrufe, Veröffentlichungen, Löschungen, Käufe und erkannte sensible Bildschirmaktionen erfordern eine sichtbare Bestätigung.
-- Ist Jarvis nicht im Vordergrund und kann den Dialog nicht anzeigen, wird die sensible Aktion abgebrochen.
+- Ist JARVIS nicht im Vordergrund und kann den Dialog nicht anzeigen, wird die sensible Aktion abgebrochen.
 - Die Einstellung zur Bestätigung sensibler Aktionen kann nicht mehr deaktiviert werden.
 
 ### Sentry-Modus
@@ -44,7 +77,8 @@ Dateien: `security_alert_service.dart`, `task_executor.dart`, `jarvis_service.da
 Dateien: `sentry_service.dart`, `jarvis_settings_screen.dart`, `MainActivity.kt`
 
 - Vor dem Aktivieren erscheint ein zusätzlicher Dialog, der die Bewegungsüberwachung, mögliche Frontkameraaufnahme und optionale Telegram-Übertragung erklärt.
-- Die Funktion bleibt eine bewusst einzuschaltende Überwachungsfunktion. Der Sensor-Listener ist weiterhin an den Activity-Lifecycle gebunden; ein zuverlässiger dauerhafter Hintergrundbetrieb ist nicht nachgewiesen.
+- Die Funktion bleibt eine bewusst einzuschaltende Überwachungsfunktion.
+- Der Sensor-Listener ist weiterhin an den Activity-Lifecycle gebunden; ein zuverlässiger dauerhafter Hintergrundbetrieb ist nicht nachgewiesen.
 
 ### WLAN-Netzwerkprüfung
 
@@ -52,49 +86,61 @@ Dateien: `network_audit_service.dart`, `network_audit_dialog.dart`
 
 - Bei einem fehlgeschlagenen Scan werden keine Beispieldaten, erfundenen MAC-Adressen oder fingierten Sicherheitswerte mehr angezeigt.
 - Ein Fehler wird mit `isSuccessful = false`, leerer Geräteliste, Score `-1` und einer Fehlermeldung ausgewiesen.
-- Die Zeitangabe heißt jetzt Scan-Dauer und wird nicht mehr als Ping-Latenz ausgegeben.
-- Der angezeigte Wert ist ausdrücklich nur ein vorläufiger Port-Exposure-Indikator.
+- Die Zeitangabe heißt Scan-Dauer und wird nicht mehr als Ping-Latenz ausgegeben.
+- Der angezeigte Wert ist ausdrücklich nur ein vorläufiger Port-Exposure-Indikator. Der Scanner inventarisiert nicht das gesamte lokale Subnetz.
 
 ## 2. Weiterhin offene Punkte
 
-### Netzwerkscan ist bewusst begrenzt
+### Echte Geräteabnahme auf dem Samsung S25
 
-Der Scanner prüft ausgewählte Ziele (Gateway, eigenes Gerät, ARP-Einträge und einige häufige LAN-Adressen) und eine kleine Portliste. Er inventarisiert nicht sämtliche Geräte eines /24-Netzes und ist kein vollständiger Sicherheitstest.
+Ein grüner CI-Build beweist die Kompilierbarkeit, aber nicht die korrekte Laufzeit auf dem echten Gerät. Die unten aufgeführten Tests bleiben offen, bis sie auf dem Samsung S25 durchgeführt und dokumentiert wurden.
+
+### Mikrofon-Aufnahme für lokale Audioanalyse
+
+Die lokale Audio-Byte-Schnittstelle ist vorhanden. Es fehlen eine vom Nutzer gestartete Mikrofonaufnahme, sichtbare Aufnahme-/Abbruch-Steuerung, Audio-Formatprüfung und die Übergabe der Aufnahme an den lokalen Analysepfad. Die Aufnahme darf nicht stillschweigend im Hintergrund beginnen.
 
 ### Android-Berechtigungen
 
-Das Manifest enthält weiterhin weitreichende Berechtigungen, unter anderem Accessibility, Mikrofon, Kamera, SMS/Kontakte, Overlay, Dateizugriff und App-Abfrage. Diese Rechte müssen auf dem Gerät einzeln geprüft werden. Accessibility kann Bildschirminhalte anderer Apps lesen und Bedienhandlungen ausführen.
+Das Manifest enthält weitreichende Berechtigungen, unter anderem Accessibility, Mikrofon, Kamera, SMS/Kontakte, Overlay, Dateizugriff und App-Abfrage. Diese Rechte müssen auf dem Gerät einzeln geprüft werden. Accessibility kann Bildschirminhalte anderer Apps lesen und Bedienhandlungen ausführen. Unbenutzte Berechtigungen sollen nach einer Code- und Geräteprüfung entfernt werden.
 
 ### Klartext-HTTP
 
-`android:usesCleartextTraffic="true"` ist weiterhin gesetzt, damit lokale HTTP-Endpunkte wie Ollama oder Home Assistant funktionieren. Das ist breiter als nötig und sollte später auf ausdrücklich benötigte lokale Ziele eingegrenzt werden.
+`android:usesCleartextTraffic="true"` ist weiterhin gesetzt, damit lokale HTTP-Endpunkte wie Ollama oder Home Assistant funktionieren. Das ist breiter als nötig und sollte später auf ausdrücklich benötigte lokale Ziele eingegrenzt werden, ohne konfigurierbare Heimnetz-Endpunkte versehentlich zu beschädigen.
 
-### Local-First ist nicht die Voreinstellung
+### Begrenzter Netzwerkscan
 
-Der konfigurierte Standardanbieter ist DeepSeek; Neural Voice ist standardmäßig aktiviert. Der lokale Betriebsmodus muss bewusst gewählt und mit einem erreichbaren lokalen Modell sowie Offline-Sprachausgabe eingerichtet werden. Ohne API-Key ist der Cloud-Anbieter nicht nutzbar.
+Der Scanner prüft ausgewählte Ziele (Gateway, eigenes Gerät, ARP-Einträge und einige häufige LAN-Adressen) und eine kleine Portliste. Er inventarisiert nicht sämtliche Geräte eines /24-Netzes und ist kein vollständiger Sicherheitstest.
 
-### Release-Signatur
+### Release-Signatur und Repository-Sichtbarkeit
 
-Der Release-Workflow signiert derzeit mit der Debug-Signatur. Das ist für einen ersten Installationstest geeignet, aber kein stabiler Produktions-Updatepfad. Vor der dauerhaften Nutzung muss ein eigener Release-Keystore eingerichtet und sicher als GitHub Actions Secret hinterlegt werden.
-
-### Repository-Sichtbarkeit
-
-Das Repository war bei der Prüfung öffentlich. Vor dem Hinterlegen eines API-Keys, Telegram-Tokens, Home-Assistant-Tokens oder Release-Keystores muss der Besitzer das Repository auf **Private** umstellen. In diesem PR sind keine Zugangsdaten oder privaten Signaturschlüssel enthalten.
+- Der Release-Workflow signiert den Preview-Build derzeit mit einer Debug-Signatur und dem Paket-Suffix `.preview`. Das ermöglicht parallele Tests, ist aber kein stabiler Produktions-Updatepfad.
+- Vor der dauerhaften Nutzung muss ein eigener privater Release-Keystore eingerichtet und sicher als GitHub Actions Secret hinterlegt werden.
+- Das Repository ist öffentlich. Vor dem Hinterlegen eines API-Keys, Telegram-Tokens, Home-Assistant-Tokens oder Release-Keystores muss der Besitzer das Repository auf **Private** umstellen.
+- In diesem Arbeitszweig sind keine Zugangsdaten oder privaten Signaturschlüssel enthalten.
 
 ## 3. Noch notwendige Geräteabnahme auf dem Samsung S25
 
-Nach einem erfolgreichen CI-Build sind mindestens folgende Punkte auf dem echten Gerät zu prüfen:
+Nach einem erfolgreichen CI-Build sind mindestens folgende Punkte auf dem echten Gerät zu prüfen und zu protokollieren:
 
-1. Erststart, Upgrade und automatische Migration der bisherigen Zugangsdaten.
-2. App-Neustart und erneutes Lesen/Speichern des API-Keys, Telegram-Tokens und Home-Assistant-Tokens.
-3. Telegram: fremde Chat-ID wird ignoriert; nur explizit freigegebene Chat-ID kann steuern.
-4. Riskante Aktionen: Dialog erscheint; Abbrechen verhindert die Aktion; bei Hintergrundbetrieb wird nicht ohne Zustimmung ausgeführt.
-5. Kamera/Sentry: Android-Kameraberechtigung, System-Datenschutzanzeige, Fotoaufnahme, Telegram-Ziel und Lifecycle prüfen.
-6. Netzwerkscan: eigenes WLAN prüfen und Fehlerfälle kontrollieren.
-7. Display aus, Doze, Energiesparmodus, Mikrofon, Sprachausgabe, Accessibility und Overlay real testen.
+1. Preview-APK parallel zur vorhandenen App installieren; prüfen, dass Paket und lokale Daten der bestehenden Installation unberührt bleiben.
+2. Erststart, Upgrade und automatische Migration der bisherigen Zugangsdaten.
+3. App-Neustart und erneutes Lesen/Speichern der getrennten API-Keys für mehrere Cloud-Anbieter.
+4. Lokalen Gemma-Download, Fortsetzen nach Unterbrechung, Prüfsummenprüfung, Modell-Start und Speicherfreigabe testen.
+5. Lokalen Textchat ohne Internetverbindung testen.
+6. „Jarvis Eye“ mit Kamera-Bild im On-device-Modus und ohne Internet testen; Berechtigung und Android-Datenschutzanzeige kontrollieren.
+7. GPU-Initialisierung und CPU-Fallback, Speicherverbrauch, Temperatur und Antwortzeiten beobachten.
+8. Audio-Clip-Schnittstelle mit einer bereitgestellten Testdatei prüfen. Mikrofon-Aufnahme bleibt bis zur Implementierung des Aufnahme-Workflows ausgenommen.
+9. Kostenkarten, Free-Tier-Hinweise, getrennte API-Schlüssel und Sperre kostenpflichtiger Anfragen prüfen, ohne kostenpflichtige Anfragen versehentlich auszulösen.
+10. Telegram: fremde Chat-ID wird ignoriert; nur explizit freigegebene Chat-ID kann steuern.
+11. Riskante Aktionen: Dialog erscheint; Abbrechen verhindert die Aktion; bei Hintergrundbetrieb wird nicht ohne Zustimmung ausgeführt.
+12. Kamera/Sentry: Android-Kameraberechtigung, System-Datenschutzanzeige, Fotoaufnahme, Telegram-Ziel und Lifecycle prüfen.
+13. Display aus, Doze, Energiesparmodus, Mikrofon, Sprachausgabe, Accessibility und Overlay real testen.
+14. Netzwerkscan im eigenen WLAN sowie dessen Fehlerfälle kontrollieren.
 
 ## 4. CI- und APK-Status
 
-Der frühere CI-Lauf hat eine Release-APK erstellt und hochgeladen, aber wegen Analyzer-Warnungen die Qualitätsschranke nicht bestanden. PR #6 enthält die Analyzer-Korrektur, Tests für den Keystore-MethodChannel und die Sicherheitsänderungen. Eine APK aus einem älteren Lauf ist nicht als sicherheitsgehärtete Version zu behandeln.
+Der jüngste vollständig ausgewertete Lauf vor der multimodalen Aktualisierung hat Abhängigkeitsauflösung, statische Analyse und automatisierte Tests bestanden. Der APK-Build war beim letzten Abruf noch in Arbeit. Für den neueren multimodalen Commit wurde ein eigener CI-Lauf angelegt; dessen Ergebnis muss separat geprüft werden.
 
-**Wichtig:** Ein erfolgreicher CI-Build beweist die Kompilierbarkeit. Er ersetzt weder die Geräteabnahme noch die Prüfung der Android-Berechtigungen und der Hintergrundfunktionen.
+Eine APK aus einem älteren Lauf ist nicht als aktuelle multimodale Version zu behandeln. Erst ein erfolgreicher Build des neuesten Commits darf als aktuelle Preview ausgeliefert werden.
+
+**Wichtig:** Ein erfolgreicher CI-Build ersetzt weder die Geräteabnahme noch die Prüfung der Android-Berechtigungen und der Hintergrundfunktionen.
