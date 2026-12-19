@@ -313,9 +313,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _saveAiSettings() async {
     try {
-      await _settings.setBaseUrl(_baseUrlController.text);
+      if (_settings.providerEndpointEditable) {
+        await _settings.setBaseUrl(_baseUrlController.text);
+        await _settings.setModel(_modelController.text);
+      }
       await _settings.setApiKey(_apiKeyController.text);
-      await _settings.setModel(_modelController.text);
       if (!mounted) return;
       setState(() {});
       ScaffoldMessenger.of(context)
@@ -600,6 +602,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _toggleFreeTierConfirmation(bool enabled) async {
+    await _settings.setFreeTierConfirmed(enabled);
+    if (mounted) setState(() {});
+  }
+
   Widget _providerBillingCard(AiProviderBillingInfo billing) {
     return Container(
       width: double.infinity,
@@ -616,6 +623,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text('Kosten & Kontingent', style: TextStyle(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text(
+            'Preisstand: ${SettingsService.providerPricingCheckedAt}. Vor Verwendung bitte den offiziellen Tariflink prüfen.',
+            style: TextStyle(
+              fontSize: 10.5,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
           const SizedBox(height: 8),
           _billingLine('Abo', billing.subscription),
           const SizedBox(height: 6),
@@ -640,7 +655,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 label: const Text('Offizielle Preise & Limits öffnen'),
               ),
             ),
-          if (billing.requiresPaidConsent) ...[
+          if (billing.requiresFreeTierConfirmation) ...[
+            const Divider(height: 18),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Externes Konto bleibt im Gratis-Tarif',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+              subtitle: const Text(
+                'Ich bestätige, dass für dieses Konto/Projekt keine kostenpflichtige Abrechnung aktiviert ist. JARVIS kann spätere Tarifänderungen beim Anbieter nicht erkennen.',
+                style: TextStyle(fontSize: 11.5),
+              ),
+              value: _settings.freeTierConfirmed,
+              onChanged: _toggleFreeTierConfirmation,
+            ),
+          ],
+          if (billing.requiresPaidConsent && billing.canAuthorizePaidUsage) ...[
             const Divider(height: 18),
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
@@ -656,6 +687,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               value: _settings.paidUsageAuthorized,
               onChanged: (value) => _togglePaidUsage(value, billing),
+            ),
+          ],
+          if (!billing.canAuthorizePaidUsage) ...[
+            const Divider(height: 18),
+            const Text(
+              'Gesperrt: Für diesen eigenen Endpunkt sind Preis und Abrechnung nicht verifiziert. Hinterlege erst bestätigte Kosteninformationen, bevor kostenpflichtige Nutzung freigegeben werden kann.',
+              style: TextStyle(fontSize: 11.5, color: Colors.amber),
             ),
           ],
         ],
@@ -714,13 +752,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
           if (!localProvider) ...[
 
             const SizedBox(height: 18),
-            GlassTextField(
-              controller: _baseUrlController,
-              labelText: 'Base URL',
-              hintText: 'https://api.example.com/v1',
-              prefixIcon: const Icon(Icons.link_rounded, size: 20),
-              keyboardType: TextInputType.url,
-            ),
+            if (_settings.providerEndpointEditable)
+              GlassTextField(
+                controller: _baseUrlController,
+                labelText: 'Base URL',
+                hintText: 'https://api.example.com/v1',
+                prefixIcon: const Icon(Icons.link_rounded, size: 20),
+                keyboardType: TextInputType.url,
+              )
+            else
+              _billingLine('Fester API-Endpunkt', _settings.baseUrl),
             if (_settings.provider == 'ollama') ...[
               const SizedBox(height: 8),
               const Text(
@@ -743,12 +784,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            GlassTextField(
-              controller: _modelController,
-              labelText: 'Model',
-              hintText: 'Model-ID des gewählten Anbieters',
-              prefixIcon: const Icon(Icons.psychology_outlined, size: 20),
-            ),
+            if (_settings.providerEndpointEditable)
+              GlassTextField(
+                controller: _modelController,
+                labelText: 'Model',
+                hintText: 'Model-ID des gewählten Anbieters',
+                prefixIcon: const Icon(Icons.psychology_outlined, size: 20),
+              )
+            else
+              _billingLine('Festes Modell', _settings.model),
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
