@@ -143,6 +143,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _lastSyncedProvider = _settings.provider;
       _baseUrlController.text = _settings.baseUrl;
       _modelController.text = _settings.model;
+      _apiKeyController.text = _settings.apiKey;
     }
     setState(() {});
     if (_settings.provider == 'on_device') {
@@ -745,6 +746,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     _lastSyncedProvider = _settings.provider;
                     _baseUrlController.text = _settings.baseUrl;
                     _modelController.text = _settings.model;
+                    _apiKeyController.text = _settings.apiKey;
                     if (mounted) setState(() {});
                   },
                 ),
