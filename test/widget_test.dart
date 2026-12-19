@@ -229,7 +229,10 @@ void main() {
       expect(settings.jarvisAlwaysOn, isTrue);
       expect(settings.jarvisVoice, 'paul');
       expect(settings.jarvisNeuralVoice, 'en-GB-RyanNeural');
-      expect(settings.useNeuralVoice, isTrue);
+      // The integrated on-device provider defaults to local/offline speech
+      // and therefore must not enable remote Neural Voice by default.
+      expect(settings.provider, 'on_device');
+      expect(settings.useNeuralVoice, isFalse);
       expect(settings.jarvisWorkflowsEnabled, isTrue);
 
       await settings.setJarvisAlwaysOn(false);
