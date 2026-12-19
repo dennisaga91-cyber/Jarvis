@@ -748,7 +748,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 8),
           const Text(
             'Download: about 2.48 GB · Free space required: at least 2.75 GB. '
-            'After installation, text conversations run offline and no API key or Ollama app is needed.',
+            'Model replies run locally after installation; live web tools still need internet. '
+            'No API key or separate Ollama app is needed.',
             style: TextStyle(fontSize: 11.5, color: Colors.amber),
           ),
           if (_onDeviceDownloading) ...[
