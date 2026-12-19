@@ -87,7 +87,7 @@ class SettingsService extends ChangeNotifier {
       _secureStorageError = [
         if (previous != null && previous.isNotEmpty) previous,
         '$key: $error',
-      ].join('\\n');
+      ].join('\n');
       // Fail closed: never load plaintext credentials into the active cache.
       _secureSecrets[key] = '';
       debugPrint('[SettingsService] Secure credential migration failed for $key: $error');
