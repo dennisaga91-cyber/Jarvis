@@ -135,8 +135,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             .where((s) => s.isNotEmpty)
             .toList(),
       );
-      if (_settings.telegramEnabled) {
+      if (_settings.telegramEnabled && _settings.telegramCanStart) {
         await _telegram.restart();
+      } else {
+        _telegram.stop();
       }
       if (!mounted) return;
       setState(() {});
@@ -248,6 +250,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
               children: [
+                if (_settings.secureStorageError != null) ...[
+                  _secureStorageWarningCard(),
+                  const SizedBox(height: 18),
+                ],
                 _sectionHeader(
                   icon: Icons.psychology_rounded,
                   title: 'AI Intelligence Engine',
@@ -298,6 +304,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _secureStorageWarningCard() {
+    return Card(
+      color: Theme.of(context).colorScheme.errorContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.lock_open_rounded,
+                    color: Theme.of(context).colorScheme.onErrorContainer),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Secure credential storage unavailable',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onErrorContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Jarvis has disabled API, Telegram and Smart Home credentials because Android Keystore storage could not be verified. Do not enter credentials until this warning is resolved.\\n\\n${_settings.secureStorageError}',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onErrorContainer,
+                  ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -873,6 +916,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     label: const Text('Unpair', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
                     onPressed: () async {
                       await _settings.setTelegramOwnerChatId('');
+                      await _settings.setTelegramEnabled(false);
+                      _telegram.stop();
                       if (!mounted) return;
                       setState(() {});
                       ScaffoldMessenger.of(context).showSnackBar(
