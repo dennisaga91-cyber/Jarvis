@@ -263,6 +263,16 @@ ${mock}void main() {
     });
   });
 
+  group('AI language behavior', () {
+    test('Chat prompts require replies in the user language', () {
+      final prompt = AiService.instance.buildChatSystemPrompt(
+        'Hallo Jarvis, wie geht es dir?',
+      );
+      expect(prompt, contains("same language as the user's latest message"));
+      expect(prompt, contains('natural, fluent German'));
+    });
+  });
+
   group('Advanced Intelligence: Proactive Needs Evaluation & Autonomous Voice', () {
     test('Evaluates temporal and contextual needs', () async {
       final proactive = ProactiveAgentService.instance;
