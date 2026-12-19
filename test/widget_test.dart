@@ -227,6 +227,8 @@ void main() {
       await settings.init();
 
       expect(settings.jarvisAlwaysOn, isTrue);
+      expect(settings.provider, 'on_device');
+      expect(settings.localFirstPrivacyMode, isTrue);
       expect(settings.jarvisVoice, 'paul');
       expect(settings.jarvisNeuralVoice, 'en-GB-RyanNeural');
       // The integrated on-device provider defaults to local/offline speech
@@ -234,6 +236,11 @@ void main() {
       expect(settings.provider, 'on_device');
       expect(settings.useNeuralVoice, isFalse);
       expect(settings.jarvisWorkflowsEnabled, isTrue);
+
+      await settings.setProvider('deepseek');
+      expect(settings.localFirstPrivacyMode, isFalse);
+      await settings.setProvider('on_device');
+      expect(settings.localFirstPrivacyMode, isTrue);
 
       await settings.setJarvisAlwaysOn(false);
       await settings.setJarvisVoice('friday');
