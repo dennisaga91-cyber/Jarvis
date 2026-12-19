@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 
@@ -32,6 +33,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _obscureToken = true;
 
   String _lastSyncedProvider = '';
+  StreamSubscription<dynamic>? _onDeviceProgressSubscription;
+  bool _onDeviceDownloading = false;
+  bool _onDeviceModelInstalled = false;
+  bool _onDeviceModelLoaded = false;
+  int _onDeviceDownloadedBytes = 0;
+  int _onDeviceTotalBytes = -1;
+  double? _onDeviceProgress;
+  String? _onDeviceStatusMessage;
 
   @override
   void initState() {
@@ -43,6 +52,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _chatsController =
         TextEditingController(text: _settings.telegramAllowedChats.join(', '));
     _lastSyncedProvider = _settings.provider;
+
+    _onDeviceProgressSubscription = AiService.instance.onDeviceEvents.listen(
+      (event) {
+        if (!mounted || event is! Map) return;
+        final state = event['state']?.toString() ?? '';
+        setState(() {
+          _onDeviceDownloading = state == 'starting' ||
+              state == 'downloading' ||
+              state == 'verifying';
+          _onDeviceDownloadedBytes =
+              (event['downloadedBytes'] as num?)?.toInt() ?? _onDeviceDownloadedBytes;
+          _onDeviceTotalBytes =
+              (event['totalBytes'] as num?)?.toInt() ?? _onDeviceTotalBytes;
+          final progress = (event['progress'] as num?)?.toDouble() ?? -1.0;
+          _onDeviceProgress = progress >= 0 ? progress : null;
+          if (state == 'error') {
+            _onDeviceStatusMessage = event['error']?.toString();
+          } else if (state == 'verifying') {
+            _onDeviceStatusMessage = 'Download complete. Verifying model integrity…';
+          } else if (state == 'complete') {
+            _onDeviceStatusMessage = 'Gemma 4 downloaded and verified.';
+          } else if (state == 'downloading') {
+            _onDeviceStatusMessage = 'Downloading Gemma 4…';
+          }
+        });
+        if (state == 'complete') {
+          unawaited(_refreshOnDeviceStatus());
+        }
+      },
+      onError: (Object error) {
+        if (mounted) setState(() => _onDeviceStatusMessage = error.toString());
+      },
+    );
+    unawaited(_refreshOnDeviceStatus());
 
     PersonalityService.instance.init().then((_) {
       if (mounted) setState(() {});
@@ -68,6 +111,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   void dispose() {
+    unawaited(_onDeviceProgressSubscription?.cancel());
     _settings.removeListener(_onSettingsChanged);
     _telegram.removeListener(_onTelegramChanged);
     PersonalityService.instance.removeListener(_onServiceChanged);
@@ -100,6 +144,105 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _modelController.text = _settings.model;
     }
     setState(() {});
+    if (_settings.provider == 'on_device') {
+      unawaited(_refreshOnDeviceStatus());
+    }
+  }
+
+  Future<void> _refreshOnDeviceStatus() async {
+    try {
+      final status = await AiService.instance.getOnDeviceStatus();
+      if (!mounted) return;
+      setState(() {
+        _onDeviceModelInstalled = status['modelInstalled'] == true;
+        _onDeviceModelLoaded = status['modelLoaded'] == true;
+        if (!_onDeviceDownloading) {
+          _onDeviceDownloadedBytes =
+              (status['modelSizeBytes'] as num?)?.toInt() ?? 0;
+          _onDeviceStatusMessage = status['lastError']?.toString();
+        }
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() => _onDeviceStatusMessage = error.toString());
+      }
+    }
+  }
+
+  Future<void> _downloadOnDeviceModel() async {
+    if (_onDeviceDownloading) return;
+    setState(() {
+      _onDeviceDownloading = true;
+      _onDeviceDownloadedBytes = 0;
+      _onDeviceTotalBytes = -1;
+      _onDeviceProgress = null;
+      _onDeviceStatusMessage = 'Preparing model download…';
+    });
+    try {
+      await AiService.instance.downloadOnDeviceModel();
+      await _refreshOnDeviceStatus();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Gemma 4 is downloaded and verified.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _onDeviceDownloading = false;
+        _onDeviceStatusMessage = error.toString();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Model download failed: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _onDeviceDownloading = false);
+    }
+  }
+
+  Future<void> _deleteOnDeviceModel() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove local AI model?'),
+        content: const Text(
+          'This removes the downloaded Gemma 4 model from Jarvis storage. '
+          'You can download it again later.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove model'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await AiService.instance.deleteOnDeviceModel();
+      await _refreshOnDeviceStatus();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Local model removed.')),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not remove model: $error')),
+        );
+      }
+    }
+  }
+
+  String _formatModelBytes(int bytes) {
+    if (bytes <= 0) return '0 MB';
+    if (bytes >= 1024 * 1024 * 1024) {
+      return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(0)} MB';
   }
 
   void _onTelegramChanged() {
@@ -298,6 +441,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   color: const Color(0xFF818CF8),
                 ),
                 _aiProviderCard(),
+                if (_settings.provider == 'on_device') ...[
+                  const SizedBox(height: 12),
+                  _onDeviceAiCard(),
+                ],
                 const SizedBox(height: 22),
 
                 _sectionHeader(
@@ -549,6 +696,116 @@ class _SettingsScreenState extends State<SettingsScreen> {
             displayValue: _settings.maxTokens.toString(),
             onChanged: (v) => _settings.setMaxTokens(v.round()),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _onDeviceAiCard() {
+    final statusColor = _onDeviceModelInstalled
+        ? Colors.greenAccent
+        : Theme.of(context).colorScheme.onSurfaceVariant;
+    final progress = _onDeviceProgress;
+    return GlassCard(
+      borderRadius: 22,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.memory_rounded, color: Color(0xFF00D4FF)),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  'Gemma 4 · On-device AI',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                ),
+              ),
+              Icon(
+                _onDeviceModelInstalled ? Icons.check_circle : Icons.download_for_offline,
+                color: statusColor,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _onDeviceModelLoaded
+                ? 'Model installed and loaded locally.'
+                : _onDeviceModelInstalled
+                    ? 'Model installed. Jarvis loads it locally when you send the first message.'
+                    : 'Model not installed yet. Jarvis will run this model directly on your phone after the first download.',
+            style: const TextStyle(fontSize: 12.5),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Download: about 2.48 GB · Free space required: at least 2.75 GB. '
+            'After installation, text conversations run offline and no API key or Ollama app is needed.',
+            style: TextStyle(fontSize: 11.5, color: Colors.amber),
+          ),
+          if (_onDeviceDownloading) ...[
+            const SizedBox(height: 14),
+            LinearProgressIndicator(value: progress),
+            const SizedBox(height: 6),
+            Text(
+              progress != null
+                  ? '${(progress * 100).toStringAsFixed(0)}% · '
+                      '${_formatModelBytes(_onDeviceDownloadedBytes)} of '
+                      '${_formatModelBytes(_onDeviceTotalBytes)}'
+                  : 'Downloaded ${_formatModelBytes(_onDeviceDownloadedBytes)}',
+              style: const TextStyle(fontSize: 11.5),
+            ),
+          ],
+          if (_onDeviceStatusMessage != null &&
+              _onDeviceStatusMessage!.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              _onDeviceStatusMessage!,
+              style: TextStyle(
+                fontSize: 11.5,
+                color: _onDeviceStatusMessage!.toLowerCase().contains('fail') ||
+                        _onDeviceStatusMessage!.toLowerCase().contains('error')
+                    ? Theme.of(context).colorScheme.error
+                    : Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _onDeviceDownloading
+                  ? null
+                  : _onDeviceModelInstalled
+                      ? _testAiConnection
+                      : _downloadOnDeviceModel,
+              icon: Icon(
+                _onDeviceDownloading
+                    ? Icons.downloading
+                    : _onDeviceModelInstalled
+                        ? Icons.network_check
+                        : Icons.download,
+              ),
+              label: Text(
+                _onDeviceDownloading
+                    ? 'Downloading model…'
+                    : _onDeviceModelInstalled
+                        ? 'Check local AI'
+                        : 'Download and install Gemma 4',
+              ),
+            ),
+          ),
+          if (_onDeviceModelInstalled) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: TextButton.icon(
+                onPressed: _onDeviceDownloading ? null : _deleteOnDeviceModel,
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Remove downloaded model'),
+              ),
+            ),
+          ],
         ],
       ),
     );
