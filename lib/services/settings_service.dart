@@ -40,6 +40,17 @@ class SettingsService extends ChangeNotifier {
   Future<void> init() async {
     _prefs ??= await SharedPreferences.getInstance();
 
+    // Earlier app versions labelled 127.0.0.1 as an Ollama preset even when
+    // no Ollama server was installed. Migrate that broken default to the
+    // built-in on-device runtime introduced in this version.
+    final previousProvider = _prefs?.getString('ai_provider');
+    final previousBaseUrl = _prefs?.getString('ai_base_url');
+    if (previousProvider == 'ollama' &&
+        (previousBaseUrl == null ||
+            previousBaseUrl == 'http://127.0.0.1:11434/v1')) {
+      await setProvider('on_device');
+    }
+
     // Migrate old plaintext values before services read credentials.
     await _loadSecureSecret('ai_api_key');
     await _loadSecureSecret('telegram_token');
@@ -126,9 +137,15 @@ class SettingsService extends ChangeNotifier {
   // AI provider
   // ------------------------------------------------------------------
 
-  /// Well-known OpenAI-compatible providers.
+  /// AI providers. The on-device option uses the bundled LiteRT-LM runtime
+  /// and does not require Ollama, an API key, or a separately installed app.
   static const Map<String, ({String label, String baseUrl, String model})>
   providers = {
+    'on_device': (
+      label: 'On-device AI (Gemma 4)',
+      baseUrl: '',
+      model: 'gemma-4-E2B-it',
+    ),
     'deepseek': (
       label: 'DeepSeek',
       baseUrl: 'https://api.deepseek.com/v1',
@@ -166,17 +183,25 @@ class SettingsService extends ChangeNotifier {
   Future<void> setProvider(String value) async {
     await _prefs?.setString('ai_provider', value);
     final preset = providers[value];
-    if (preset != null && preset.baseUrl.isNotEmpty) {
+    if (value == 'on_device') {
+      await _prefs?.setString('ai_base_url', '');
+      await _prefs?.setString('ai_model', preset?.model ?? 'gemma-4-E2B-it');
+      await _prefs?.setBool('local_first_privacy_mode', true);
+      // The local Android TTS engine is preferred in on-device mode so speech
+      // is not sent to a remote neural-voice service.
+      await _prefs?.setBool('jarvis_use_neural_voice', false);
+    } else if (preset != null && preset.baseUrl.isNotEmpty) {
       await _prefs?.setString('ai_base_url', preset.baseUrl);
       await _prefs?.setString('ai_model', preset.model);
     }
     notifyListeners();
   }
 
-  String get baseUrl =>
-      _prefs?.getString('ai_base_url') ??
-      providers[provider]?.baseUrl ??
-      providers['deepseek']!.baseUrl;
+  String get baseUrl => provider == 'on_device'
+      ? ''
+      : (_prefs?.getString('ai_base_url') ??
+          providers[provider]?.baseUrl ??
+          providers['deepseek']!.baseUrl);
   Future<void> setBaseUrl(String value) async {
     await _prefs?.setString('ai_base_url', value.trim());
     notifyListeners();
@@ -383,11 +408,12 @@ class SettingsService extends ChangeNotifier {
   /// Local-First Privacy Mode: forces on-device processing via local Ollama
   /// (127.0.0.1:11434) and offline voice synthesis, zero cloud data leakage.
   bool get localFirstPrivacyMode =>
-      _prefs?.getBool('local_first_privacy_mode') ?? false;
+      provider == 'on_device' ||
+      (_prefs?.getBool('local_first_privacy_mode') ?? false);
   Future<void> setLocalFirstPrivacyMode(bool value) async {
     await _prefs?.setBool('local_first_privacy_mode', value);
     if (value) {
-      await setProvider('ollama');
+      await setProvider('on_device');
       await setUseNeuralVoice(false);
     }
     notifyListeners();
