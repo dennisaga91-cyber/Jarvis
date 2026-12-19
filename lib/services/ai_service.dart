@@ -968,6 +968,31 @@ You cannot directly tap the screen in this mode. If the user asks you to perform
 
   void _ensurePaidUsageAuthorized(SettingsService settings) {
     final billing = SettingsService.providerBilling[settings.provider];
+    final preset = SettingsService.providers[settings.provider];
+
+    if (preset != null &&
+        !settings.providerEndpointEditable &&
+        (settings.baseUrl != preset.baseUrl || settings.model != preset.model)) {
+      throw const AiException(
+        'The configured endpoint/model no longer matches the displayed price. '
+        'Select this provider again in Settings to restore the verified preset.',
+      );
+    }
+
+    if (billing?.requiresFreeTierConfirmation == true &&
+        !settings.freeTierConfirmed) {
+      throw const AiException(
+        'Confirm in Settings that this external provider account remains on its free tier. '
+        'JARVIS cannot detect billing-plan changes made on the provider website.',
+      );
+    }
+
+    if (billing?.canAuthorizePaidUsage == false) {
+      throw const AiException(
+        'This custom endpoint is blocked because its pricing and billing model have not been verified.',
+      );
+    }
+
     if (billing?.requiresPaidConsent == true && !settings.paidUsageAuthorized) {
       throw const AiException(
         'Paid API requests are blocked. Open Settings, review the provider prices, '
