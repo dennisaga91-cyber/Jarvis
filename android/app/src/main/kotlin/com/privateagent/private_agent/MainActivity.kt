@@ -59,6 +59,7 @@ class MainActivity : FlutterActivity() {
     }
     private var accessibilityChannel: MethodChannel? = null
     private var speechChannel: MethodChannel? = null
+    private var onDeviceAiManager: OnDeviceAiManager? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private var recognitionIntent: Intent? = null
     private var isContinuousListening = false
@@ -184,6 +185,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        onDeviceAiManager?.shutdown()
+        onDeviceAiManager = null
         stopNativeListening()
         try {
             speechRecognizer?.destroy()
@@ -727,6 +730,8 @@ class MainActivity : FlutterActivity() {
     private fun buildRecognitionIntent(): Intent {
         return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            // Prefer the phone's configured locale (e.g. de-DE on a German S25).
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault().toLanguageTag())
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
@@ -738,6 +743,10 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        onDeviceAiManager = OnDeviceAiManager(applicationContext).also {
+            it.attach(flutterEngine.dartExecutor.binaryMessenger)
+        }
 
         // Encrypt credential values with a non-exportable Android Keystore key.
         val secureChannel = MethodChannel(
