@@ -19,6 +19,25 @@ enum AppMode { agent, chat, jarvis }
 /// - [jarvis]: Jarvis (3D Iron Man hologram suit avatar with reactive telemetry).
 enum JarvisScreenStyle { arcReactor, jarvis }
 
+/// Transparent cost and privacy information for a selectable AI provider.
+class AiProviderBillingInfo {
+  final String subscription;
+  final String usage;
+  final String quota;
+  final String privacy;
+  final String pricingUrl;
+  final bool requiresPaidConsent;
+
+  const AiProviderBillingInfo({
+    required this.subscription,
+    required this.usage,
+    this.quota = '',
+    this.privacy = '',
+    this.pricingUrl = '',
+    this.requiresPaidConsent = false,
+  });
+}
+
 /// Central, observable store for all user-configurable settings.
 ///
 /// Backed by SharedPreferences. Access via [SettingsService.instance] after
@@ -50,6 +69,13 @@ class SettingsService extends ChangeNotifier {
             (previousBaseUrl == null ||
                 previousBaseUrl == 'http://127.0.0.1:11434/v1'))) {
       await setProvider('on_device');
+    } else if (previousProvider == 'openrouter') {
+      // The old OpenRouter preset allowed arbitrary paid model IDs without
+      // showing their live model price. Migrate safely to the free-only router.
+      await setProvider('openrouter_free');
+    } else if (previousProvider == 'nvidia') {
+      // Keep the existing endpoint and model, but require manual cost review.
+      await setProvider('custom');
     }
 
     // Migrate old plaintext values before services read credentials.
@@ -138,62 +164,182 @@ class SettingsService extends ChangeNotifier {
   // AI provider
   // ------------------------------------------------------------------
 
-  /// AI providers. The on-device option uses the bundled LiteRT-LM runtime
-  /// and does not require Ollama, an API key, or a separately installed app.
-  /// The two explicitly labelled cloud presets below use free, rate-limited
-  /// API tiers; availability and quotas can change with provider policies.
+  /// Provider presets with a deliberately separated free and paid catalogue.
+  /// Free tiers remain quota-limited and depend on the billing tier of the API key.
   static const Map<String, ({String label, String baseUrl, String model})>
   providers = {
     'on_device': (
-      label: 'On-device AI (Gemma 4)',
+      label: 'On-device AI · Gemma 4',
       baseUrl: '',
       model: 'gemma-4-E2B-it',
     ),
     'groq_free': (
-      label: 'Groq Cloud (Free Plan · limited)',
+      label: 'Groq · Free tier',
       baseUrl: 'https://api.groq.com/openai/v1',
       model: 'openai/gpt-oss-120b',
     ),
     'openrouter_free': (
-      label: 'OpenRouter (Free Models · limited)',
+      label: 'OpenRouter · Free models only',
       baseUrl: 'https://openrouter.ai/api/v1',
       model: 'openrouter/free',
     ),
+    'gemini_free': (
+      label: 'Google Gemini · Free tier',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+      model: 'gemini-3.8-flash',
+    ),
     'deepseek': (
-      label: 'DeepSeek',
-      baseUrl: 'https://api.deepseek.com/v1',
-      model: 'deepseek-chat',
+      label: 'DeepSeek · pay as you go',
+      baseUrl: 'https://api.deepseek.com',
+      model: 'deepseek-flash',
     ),
     'openai': (
-      label: 'OpenAI',
+      label: 'OpenAI API · pay as you go',
       baseUrl: 'https://api.openai.com/v1',
-      model: 'gpt-4o-mini',
+      model: 'gpt-6-luna',
     ),
     'gemini': (
-      label: 'Google Gemini',
+      label: 'Google Gemini · paid tier',
       baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-      model: 'gemini-2.0-flash',
+      model: 'gemini-3.8-flash',
     ),
-    'openrouter': (
-      label: 'OpenRouter',
-      baseUrl: 'https://openrouter.ai/api/v1',
-      model: 'openai/gpt-4o-mini',
-    ),
-    'nvidia': (
-      label: 'NVIDIA NIM',
-      baseUrl: 'https://integrate.api.nvidia.com/v1',
-      model: 'meta/llama-3.3-70b-instruct',
+    'groq_paid': (
+      label: 'Groq Developer · usage billed',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      model: 'openai/gpt-oss-120b',
     ),
     'ollama': (
-      label: 'Ollama (local)',
+      label: 'Ollama · local server',
       baseUrl: 'http://127.0.0.1:11434/v1',
       model: 'llama3.2',
     ),
-    'custom': (label: 'Custom (OpenAI-compatible)', baseUrl: '', model: ''),
+    'custom': (
+      label: 'Custom · pricing must be checked',
+      baseUrl: '',
+      model: '',
+    ),
   };
 
-  String get provider => _prefs?.getString('ai_provider') ?? 'on_device';
+  /// Prices and limits checked against official provider pages on 19.12.2026.
+  /// API use is separate from consumer subscriptions such as ChatGPT Plus.
+  static const Map<String, AiProviderBillingInfo> providerBilling = {
+    'on_device': AiProviderBillingInfo(
+      subscription: 'Kein Abo.',
+      usage: '0 € / 0 USD. Läuft lokal auf diesem Gerät.',
+      quota: 'Nach einmaligem Modelldownload keine Cloud-Kontingente.',
+      privacy: 'Prompts bleiben auf dem Gerät; Web-Werkzeuge benötigen weiterhin Internet.',
+    ),
+    'groq_free': AiProviderBillingInfo(
+      subscription: 'Kein Monatsabo im Free-Tier.',
+      usage: '0 USD pro Token im Free-Tier.',
+      quota: 'GPT-OSS 120B: Basislimit 10 Anfragen/Minute, 100/Tag, 8.000 Token/Minute und 200.000 Token/Tag. Kontolimits können abweichen.',
+      privacy: 'Cloud-Anbieter: Prompts verlassen das Gerät. Das Konto muss im Free-Tier bleiben; bei einem externen Tarifwechsel kann sich die Abrechnung ändern.',
+      pricingUrl: 'https://console.groq.com/docs/rate-limits',
+    ),
+    'openrouter_free': AiProviderBillingInfo(
+      subscription: 'Free-Plan: 0 USD; kein Guthabenkauf für :free-Modelle erforderlich.',
+      usage: 'Ausgewählte Free-Modelle: 0 USD Input und 0 USD Output pro 1 Mio. Token.',
+      quota: '25+ Free-Modelle; Free-Varianten typischerweise bis 20 Anfragen/Minute und 50/Tag. Verfügbarkeit und Modelllimits variieren.',
+      privacy: 'Cloud-Routing über OpenRouter und den jeweiligen Modellanbieter.',
+      pricingUrl: 'https://openrouter.ai/collections/free-models',
+    ),
+    'gemini_free': AiProviderBillingInfo(
+      subscription: 'Free-Tier: 0 USD; kein API-Monatsabo.',
+      usage: 'Gemini 3.8 Flash: 0 USD Input und 0 USD Output im Free-Tier.',
+      quota: 'Modell-, Konto- und regionsabhängige Limits; das genaue Kontingent zeigt Google AI Studio. Bei erreichtem Free-Limit nicht automatisch auf Paid hochstufen.',
+      privacy: 'Wichtig: Google kann Inhalte im Free-Tier zur Produktverbesserung verwenden. Keine sensiblen Daten senden.',
+      pricingUrl: 'https://ai.google.dev/gemini-api/docs/pricing',
+    ),
+    'deepseek': AiProviderBillingInfo(
+      subscription: 'Kein verpflichtendes Monatsabo; API wird nach Verbrauch abgerechnet.',
+      usage: 'DeepSeek V4.1 Flash je 1 Mio. Token: Input $0,15 off-peak / $0,30 peak; Output $0,60 off-peak / $1,20 peak. Cache-Hit-Input $0,003 / $0,006. Suche/Fetch ggf. separat.',
+      quota: 'Off-peak/peak-Preise unterscheiden sich nach UTC-Zeitfenster. Verbrauch wird vom Anbieter-Guthaben abgezogen.',
+      privacy: 'Cloud-Anbieter: Prompts werden an DeepSeek übertragen.',
+      pricingUrl: 'https://api-docs.deepseek.com/quick_start/pricing/',
+      requiresPaidConsent: true,
+    ),
+    'openai': AiProviderBillingInfo(
+      subscription: 'Kein API-Monatsabo. ChatGPT Plus/Pro-Abos enthalten keine API-Nutzung; diese wird separat abgerechnet.',
+      usage: 'GPT-6 Luna je 1 Mio. Token: Input $0,10; Output $0,50; Cache-Input $0,01 (Standard, kurze Kontextlänge).',
+      quota: 'Pay-as-you-go. Weitere Funktionen wie Audio, Bilder oder Tools können eigene Preise haben.',
+      privacy: 'Cloud-Anbieter: Prompts werden an OpenAI übertragen; API-Abrechnung ist getrennt von ChatGPT.',
+      pricingUrl: 'https://developers.openai.com/api/docs/pricing',
+      requiresPaidConsent: true,
+    ),
+    'gemini': AiProviderBillingInfo(
+      subscription: 'Kein API-Monatsabo; Nutzung nach Verbrauch. Nicht mit einem Google-One-/Gemini-App-Abo verwechseln.',
+      usage: 'Gemini 3.8 Flash je 1 Mio. Token: bis 31.12.2026 Input $0,75 / Output $3,75; ab 01.01.2027 Input $1,50 / Output $7,50. Google-Search-Grounding: 5.000 Anfragen/Monat frei, danach $14 je 1.000 Anfragen.',
+      quota: 'Thinking-Token werden als Output berechnet. Zusatzfunktionen wie Grounding können separat kosten.',
+      privacy: 'Im Paid-Tier laut Google keine Verwendung der API-Inhalte zur Produktverbesserung.',
+      pricingUrl: 'https://ai.google.dev/gemini-api/docs/pricing',
+      requiresPaidConsent: true,
+    ),
+    'groq_paid': AiProviderBillingInfo(
+      subscription: 'Kein verpflichtendes Monatsabo ausgewiesen; Developer-Tier mit nutzungsabhängiger Abrechnung.',
+      usage: 'GPT-OSS 120B je 1 Mio. Token: Input $0,33; Output $0,71. Free-Plan-Limits gelten hier nicht.',
+      quota: 'Rate-Limits sind tarif- und kontospezifisch.',
+      privacy: 'Cloud-Anbieter: Prompts verlassen das Gerät.',
+      pricingUrl: 'https://console.groq.com/docs/models',
+      requiresPaidConsent: true,
+    ),
+    'ollama': AiProviderBillingInfo(
+      subscription: 'Kein Abo von Jarvis.',
+      usage: '0 € an Jarvis; lokale Rechen- und Stromkosten. Externer Server kann eigene Kosten verursachen.',
+      quota: 'Abhängig von Gerät/Server und installiertem Modell.',
+      privacy: 'Bei lokaler Ausführung bleiben Prompts auf dem lokalen Server.',
+    ),
+    'custom': AiProviderBillingInfo(
+      subscription: 'Vom gewählten Drittanbieter abhängig; vor Nutzung selbst prüfen.',
+      usage: 'Nicht verifiziert. Preis pro Input-/Output-Token, Bilder, Audio und Tools vor dem Speichern beim Anbieter prüfen. Kostenpflichtige Anfragen bleiben gesperrt, bis du sie ausdrücklich freigibst.',
+      quota: 'Unbekannt; hängt vom konfigurierten Endpunkt ab.',
+      privacy: 'Daten werden an die von dir eingetragene URL übertragen.',
+      requiresPaidConsent: true,
+    ),
+  };
+
+  static const List<String> providerDisplayOrder = [
+    'on_device',
+    'groq_free',
+    'openrouter_free',
+    'gemini_free',
+    'deepseek',
+    'openai',
+    'gemini',
+    'groq_paid',
+    'ollama',
+    'custom',
+  ];
+
+
+  String get provider {
+    final saved = _prefs?.getString('ai_provider') ?? 'on_device';
+    return providers.containsKey(saved) ? saved : 'on_device';
+  }
+
+  bool get requiresPaidUsageConsent =>
+      providerBilling[provider]?.requiresPaidConsent ?? true;
+
+  bool get paidUsageAuthorized =>
+      _prefs?.getString('ai_paid_usage_authorized_provider') == provider;
+
+  Future<void> setPaidUsageAuthorized(bool value) async {
+    if (value) {
+      await _prefs?.setString('ai_paid_usage_authorized_provider', provider);
+    } else {
+      await _prefs?.remove('ai_paid_usage_authorized_provider');
+    }
+    notifyListeners();
+  }
+
   Future<void> setProvider(String value) async {
+    if (!providers.containsKey(value)) {
+      throw ArgumentError.value(value, 'value', 'Unknown AI provider');
+    }
+    final previous = _prefs?.getString('ai_provider');
+    if (previous != value) {
+      // Consent is bound to the exact provider; changing provider revokes it.
+      await _prefs?.remove('ai_paid_usage_authorized_provider');
+    }
     await _prefs?.setString('ai_provider', value);
     final preset = providers[value];
     if (value != 'on_device') {
@@ -233,7 +379,7 @@ class SettingsService extends ChangeNotifier {
   String get model =>
       _prefs?.getString('ai_model') ??
       providers[provider]?.model ??
-      'deepseek-chat';
+      'deepseek-flash';
   Future<void> setModel(String value) async {
     await _prefs?.setString('ai_model', value.trim());
     notifyListeners();
