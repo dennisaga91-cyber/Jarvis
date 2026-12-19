@@ -1738,7 +1738,14 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
               ),
               style: const TextStyle(fontSize: 13),
               onChanged: (val) async {
-                await _settings.setHomeAssistantToken(val);
+                try {
+                  await _settings.setHomeAssistantToken(val);
+                } catch (error) {
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Secure save failed: $error')),
+                  );
+                }
               },
             ),
             const SizedBox(height: 10),
