@@ -32,7 +32,11 @@ class NetworkAuditReport {
   final List<NetworkDevice> devices;
   final int securityScore; // 0 to 100
   final List<String> vulnerabilities;
-  final int pingLatencyMs;
+  /// Total duration of the scan in milliseconds; this is not ICMP ping latency.
+  final int scanDurationMs;
+  /// False when the scan could not produce a trustworthy result.
+  final bool isSuccessful;
+  final String? errorMessage;
   final DateTime auditedAt;
 
   NetworkAuditReport({
@@ -42,15 +46,18 @@ class NetworkAuditReport {
     required this.devices,
     required this.securityScore,
     required this.vulnerabilities,
-    required this.pingLatencyMs,
+    required this.scanDurationMs,
+    this.isSuccessful = true,
+    this.errorMessage,
     required this.auditedAt,
   });
 }
 
-/// 🛡️ Stark Network Auditing & Wi-Fi Scanner Suite
+/// 🛡️ Preliminary local-network port exposure check.
 ///
-/// Sweeps local Wi-Fi subnet, parses ARP cache for MACs, resolves hardware vendors,
-/// probes for open ports (SSH, Telnet, RTSP Camera feeds), and compiles a cyber defense report.
+/// Inspects a limited set of hosts observed on the current Wi-Fi network and
+/// probes a short list of common ports. This is not a full subnet inventory,
+/// ICMP latency test, or comprehensive security certification.
 class NetworkAuditService extends ChangeNotifier {
   NetworkAuditService._();
   static final NetworkAuditService instance = NetworkAuditService._();
@@ -68,45 +75,51 @@ class NetworkAuditService extends ChangeNotifier {
     _isAuditing = true;
     notifyListeners();
 
+    final scanStart = DateTime.now();
+    var localIpForFailure = 'Unavailable';
+    var subnetForFailure = 'Subnet unavailable';
+
     try {
-      // 1. Get local device IP
-      String localIp = '192.168.1.100';
-      try {
-        final interfaces = await NetworkInterface.list(
-          type: InternetAddressType.IPv4,
-          includeLoopback: false,
-        );
-        for (final iface in interfaces) {
-          for (final addr in iface.addresses) {
-            if (!addr.isLoopback && !addr.address.startsWith('10.0.2.')) {
-              localIp = addr.address;
-              break;
-            }
+      // 1. Find the active IPv4 interface. Never substitute sample addresses.
+      String? detectedLocalIp;
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+      );
+      for (final iface in interfaces) {
+        for (final addr in iface.addresses) {
+          if (!addr.isLoopback && !addr.address.startsWith('10.0.2.')) {
+            detectedLocalIp = addr.address;
+            break;
           }
         }
-      } catch (_) {}
+        if (detectedLocalIp != null) break;
+      }
+      if (detectedLocalIp == null) {
+        throw StateError('No active IPv4 network interface was found.');
+      }
 
+      final localIp = detectedLocalIp;
       final subnetParts = localIp.split('.');
-      final prefix = subnetParts.length == 4
-          ? '${subnetParts[0]}.${subnetParts[1]}.${subnetParts[2]}'
-          : '192.168.1';
+      if (subnetParts.length != 4) {
+        throw StateError('The active network interface did not provide an IPv4 address.');
+      }
+      final prefix = '${subnetParts[0]}.${subnetParts[1]}.${subnetParts[2]}';
+      localIpForFailure = localIp;
+      subnetForFailure = '${prefix}.0/24';
 
-      // 2. Fetch native ARP table from /proc/net/arp
+      // 2. Fetch native ARP table from /proc/net/arp.
       final arpList = await _fetchNativeArpTable();
 
-      // 3. Probes candidates on subnet concurrently
+      // 3. Probe only the gateway, this device, ARP entries and common LAN hosts.
       final discoveredDevices = <NetworkDevice>[];
-      final pingStart = DateTime.now();
-
-      // Scan gateway + common IPs + ARP entries
       final ipsToScan = <String>{
-        '$prefix.1', // Gateway
-        localIp, // Self
+        '$prefix.1',
+        localIp,
       };
       for (final item in arpList) {
         if (item['ip'] != null) ipsToScan.add(item['ip']!);
       }
-      // Add common LAN device hosts
       for (int i = 2; i <= 20; i++) {
         ipsToScan.add('$prefix.$i');
       }
@@ -116,7 +129,10 @@ class NetworkAuditService extends ChangeNotifier {
         final isSelf = ip == localIp;
         final isGw = ip == '$prefix.1';
 
-        if (openPorts.isNotEmpty || isSelf || isGw || arpList.any((a) => a['ip'] == ip)) {
+        if (openPorts.isNotEmpty ||
+            isSelf ||
+            isGw ||
+            arpList.any((a) => a['ip'] == ip)) {
           final arpMatch = arpList.firstWhere(
             (a) => a['ip'] == ip,
             orElse: () => {'mac': 'Unknown', 'device': 'wlan0'},
@@ -130,7 +146,9 @@ class NetworkAuditService extends ChangeNotifier {
               ip: ip,
               mac: mac,
               vendor: vendor,
-              hostname: isSelf ? 'J.A.R.V.I.S. Host Phone' : (isGw ? 'Wi-Fi Gateway Router' : 'LAN Client ($ip)'),
+              hostname: isSelf
+                  ? 'J.A.R.V.I.S. Host Phone'
+                  : (isGw ? 'Wi-Fi Gateway Router' : 'LAN Client ($ip)'),
               openPorts: openPorts,
               isCameraStream: hasCamera,
               isGateway: isGw,
@@ -140,70 +158,59 @@ class NetworkAuditService extends ChangeNotifier {
       });
 
       await Future.wait(scanFutures);
+      final scanDuration = DateTime.now().difference(scanStart).inMilliseconds;
 
-      final pingLatency = DateTime.now().difference(pingStart).inMilliseconds.clamp(4, 120);
-
-      // 4. Vulnerability & security score calculation
+      // 4. Calculate a preliminary port-exposure indicator, not a certificate.
       final vulnerabilities = <String>[];
-      int score = 100;
+      var score = 100;
 
-      for (final d in discoveredDevices) {
-        if (d.openPorts.contains(23)) {
-          vulnerabilities.add('Unencrypted Telnet (port 23) active on ${d.ip}');
+      for (final device in discoveredDevices) {
+        if (device.openPorts.contains(23)) {
+          vulnerabilities.add('Unencrypted Telnet (port 23) active on ${device.ip}');
           score -= 20;
         }
-        if (d.openPorts.contains(21)) {
-          vulnerabilities.add('Plaintext FTP (port 21) active on ${d.ip}');
+        if (device.openPorts.contains(21)) {
+          vulnerabilities.add('Plaintext FTP (port 21) active on ${device.ip}');
           score -= 10;
         }
-        if (d.isCameraStream) {
-          vulnerabilities.add('Unencrypted RTSP Video Surveillance feed on ${d.ip}:554');
+        if (device.isCameraStream) {
+          vulnerabilities.add('Unencrypted RTSP Video Surveillance feed on ${device.ip}:554');
           score -= 15;
         }
       }
 
       if (vulnerabilities.isEmpty) {
-        vulnerabilities.add('No critical unencrypted management ports exposed.');
+        vulnerabilities.add('No critical unencrypted management ports were detected among the scanned hosts.');
       }
 
       _lastReport = NetworkAuditReport(
         localIp: localIp,
-        subnetPrefix: '$prefix.0/24',
+        subnetPrefix: subnetForFailure,
         totalDevicesFound: discoveredDevices.length,
         devices: discoveredDevices,
-        securityScore: score.clamp(35, 100),
+        securityScore: score.clamp(0, 100),
         vulnerabilities: vulnerabilities,
-        pingLatencyMs: pingLatency,
+        scanDurationMs: scanDuration,
+        isSuccessful: true,
         auditedAt: DateTime.now(),
       );
 
       return _lastReport!;
-    } catch (_) {
-      // Return baseline audit report
+    } catch (error) {
+      // Never replace a failed scan with invented devices or a fabricated score.
+      final elapsed = DateTime.now().difference(scanStart).inMilliseconds;
       _lastReport = NetworkAuditReport(
-        localIp: '192.168.1.105',
-        subnetPrefix: '192.168.1.0/24',
-        totalDevicesFound: 3,
-        devices: [
-          NetworkDevice(
-            ip: '192.168.1.1',
-            mac: '00:1A:2B:3C:4D:5E',
-            vendor: 'Cisco / Linksys Gateway',
-            hostname: 'Wi-Fi Router',
-            openPorts: [80, 443],
-            isGateway: true,
-          ),
-          NetworkDevice(
-            ip: '192.168.1.105',
-            mac: 'Local-Device',
-            vendor: 'Motorola Mobility',
-            hostname: 'J.A.R.V.I.S. Host Device',
-            openPorts: [],
-          ),
+        localIp: localIpForFailure,
+        subnetPrefix: subnetForFailure,
+        totalDevicesFound: 0,
+        devices: const [],
+        securityScore: -1,
+        vulnerabilities: const [
+          'Network scan failed; no security assessment is available.',
         ],
-        securityScore: 95,
-        vulnerabilities: ['Subnet firewall active and secured.'],
-        pingLatencyMs: 14,
+        scanDurationMs: elapsed,
+        isSuccessful: false,
+        errorMessage: error.toString(),
         auditedAt: DateTime.now(),
       );
       return _lastReport!;
@@ -260,12 +267,15 @@ class NetworkAuditService extends ChangeNotifier {
     final report = await auditNetwork();
     final count = report.totalDevicesFound;
     final score = report.securityScore;
-    final ping = report.pingLatencyMs;
+    if (!report.isSuccessful) {
+      return 'Network audit failed. No trustworthy device list or security score is available. '
+          'Reason: ${report.errorMessage ?? "unknown error"}.';
+    }
 
     final cameras = report.devices.where((d) => d.isCameraStream).length;
     final cameraStr = cameras > 0 ? ' Discovered $cameras active IP camera streams.' : '';
 
-    return 'Network cyber audit complete, sir. $count connected devices detected on local subnet ${report.subnetPrefix}. Gateway ping latency is $ping milliseconds. Overall security score is $score out of 100.$cameraStr All shields operational.';
+    return 'Network scan complete, sir. $count responding or previously observed devices detected on local subnet ${report.subnetPrefix}. Scan duration was ${report.scanDurationMs} milliseconds. The preliminary port-exposure indicator is $score out of 100; it is not a full security certification.$cameraStr';
   }
 }
 
