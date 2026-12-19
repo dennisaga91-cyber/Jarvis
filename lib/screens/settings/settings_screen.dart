@@ -821,6 +821,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
           const SizedBox(height: 12),
+          GlassSwitchTile(
+            title: 'Share task screenshots automatically',
+            subtitle: _settings.telegramShareTaskScreenshots
+                ? 'Final screen images are sent to trusted Telegram Chat IDs after remote tasks'
+                : 'Off by default; manual /screenshot commands require on-device approval',
+            icon: Icons.screenshot_monitor_rounded,
+            value: _settings.telegramShareTaskScreenshots,
+            onChanged: (value) async {
+              await _settings.setTelegramShareTaskScreenshots(value);
+            },
+          ),
+          const SizedBox(height: 12),
           GlassTextField(
             controller: _tokenController,
             labelText: 'Telegram Bot Token (from @BotFather)',
