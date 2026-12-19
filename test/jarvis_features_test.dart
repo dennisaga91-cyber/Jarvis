@@ -969,7 +969,7 @@ ${mock}void main() {
         devices: [dev],
         securityScore: 85,
         vulnerabilities: ['RTSP Video feed exposed on port 554'],
-        pingLatencyMs: 12,
+        scanDurationMs: 12,
         auditedAt: DateTime.now(),
       );
 
