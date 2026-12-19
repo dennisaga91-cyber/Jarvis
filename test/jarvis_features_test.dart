@@ -1074,4 +1074,85 @@ void main() {
       expect(settings.jarvisScreenStyle, JarvisScreenStyle.arcReactor);
     });
   });
+
+  group('AI provider pricing and spend protection', () {
+    test('Blocks paid requests until explicit provider-specific consent', () async {
+      final settings = SettingsService.instance;
+      await settings.init();
+
+      await settings.setProvider('openai');
+      expect(settings.paidUsageAuthorized, isFalse);
+      await expectLater(
+        AiService.instance.chat(message: 'This must not reach the API.'),
+        throwsA(
+          isA<AiException>().having(
+            (error) => error.message,
+            'message',
+            contains('Paid API requests are blocked'),
+          ),
+        ),
+      );
+
+      await settings.setPaidUsageAuthorized(true);
+      expect(settings.paidUsageAuthorized, isTrue);
+
+      // Changing provider revokes the previous provider's paid consent.
+      await settings.setProvider('deepseek');
+      expect(settings.paidUsageAuthorized, isFalse);
+      await expectLater(
+        settings.setModel('unpriced-model-override'),
+        throwsStateError,
+      );
+    });
+
+    test('Requires free-tier acknowledgement and blocks unpriced custom endpoints', () async {
+      final settings = SettingsService.instance;
+      await settings.setProvider('gemini_free');
+      expect(settings.freeTierConfirmed, isFalse);
+
+      await expectLater(
+        AiService.instance.chat(message: 'This must not reach the API.'),
+        throwsA(
+          isA<AiException>().having(
+            (error) => error.message,
+            'message',
+            contains('remains on its free tier'),
+          ),
+        ),
+      );
+
+      await settings.setFreeTierConfirmed(true);
+      expect(settings.freeTierConfirmed, isTrue);
+      // Without a key, the request must stop before any network call.
+      await expectLater(
+        AiService.instance.chat(message: 'No network call expected.'),
+        throwsA(
+          isA<AiException>().having(
+            (error) => error.message,
+            'message',
+            contains('No API key configured'),
+          ),
+        ),
+      );
+
+      await settings.setProvider('custom');
+      await expectLater(
+        settings.setPaidUsageAuthorized(true),
+        throwsStateError,
+      );
+      await expectLater(
+        AiService.instance.chat(message: 'This custom endpoint is unpriced.'),
+        throwsA(
+          isA<AiException>().having(
+            (error) => error.message,
+            'message',
+            contains('pricing and billing model have not been verified'),
+          ),
+        ),
+      );
+
+      await settings.setProvider('on_device');
+    });
+  });
+
 }
