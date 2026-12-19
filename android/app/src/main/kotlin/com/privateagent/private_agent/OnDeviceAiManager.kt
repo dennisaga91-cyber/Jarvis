@@ -54,7 +54,7 @@ class OnDeviceAiManager(context: Context) :
         // The published file is approximately 2.48 GB. Hash verification is the
         // authoritative integrity check; this lower bound catches short files.
         private const val MIN_MODEL_BYTES = 2_300_000_000L
-        private const val REQUIRED_FREE_BYTES = 2_750_000_000L
+        private const val REQUIRED_FREE_BYTES = 3_250_000_000L
     }
 
     private val appContext = context.applicationContext
