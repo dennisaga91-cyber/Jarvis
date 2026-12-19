@@ -107,6 +107,7 @@ class SettingsService extends ChangeNotifier {
     await _loadSecureSecret('ai_api_key');
     await _loadSecureSecret('telegram_token');
     await _loadSecureSecret('smart_home_ha_token');
+    await _migrateLegacyAiApiKey();
 
     final trustedChats = telegramAllowedChats;
     if (trustedChats.isEmpty) {
@@ -425,9 +426,32 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
-  String get apiKey => _secureSecrets['ai_api_key'] ?? '';
+  Future<void> _migrateLegacyAiApiKey() async {
+    final legacyKey = _secureSecrets.remove('ai_api_key') ?? '';
+    if (legacyKey.isEmpty) return;
+
+    final scopedName = _apiKeySecretName(provider);
+    if ((_secureSecrets[scopedName] ?? '').isEmpty) {
+      await _storeSecureSecret(scopedName, legacyKey);
+    }
+    try {
+      await _secureStorageChannel.invokeMethod<bool>(
+        'deleteSecret',
+        <String, Object>{'key': 'ai_api_key'},
+      );
+    } catch (error) {
+      // The new provider-specific secret is already safely stored. Keeping
+      // the old encrypted duplicate is safer than losing the working key.
+      debugPrint('[SettingsService] Legacy API key cleanup failed: $error');
+    }
+  }
+
+  String _apiKeySecretName(String forProvider) => 'ai_api_key_$forProvider';
+
+  String get apiKey =>
+      _secureSecrets[_apiKeySecretName(provider)] ?? '';
   Future<void> setApiKey(String value) async {
-    await _storeSecureSecret('ai_api_key', value.trim());
+    await _storeSecureSecret(_apiKeySecretName(provider), value.trim());
   }
 
   String get model =>
