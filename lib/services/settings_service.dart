@@ -184,6 +184,11 @@ class SettingsService extends ChangeNotifier {
   Future<void> setProvider(String value) async {
     await _prefs?.setString('ai_provider', value);
     final preset = providers[value];
+    if (value != 'on_device') {
+      // Selecting a cloud or custom provider must disable the local-only
+      // privacy override, otherwise the AI gateway would omit its API key.
+      await _prefs?.setBool('local_first_privacy_mode', false);
+    }
     if (value == 'on_device') {
       await _prefs?.setString('ai_base_url', '');
       await _prefs?.setString('ai_model', preset?.model ?? 'gemma-4-E2B-it');
