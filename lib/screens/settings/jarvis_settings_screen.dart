@@ -800,29 +800,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
                   activeThumbColor: const Color(0xFFFF5252),
                   onChanged: (val) async {
                     if (val) {
-                      final approved = await showDialog<bool>(
-                        context: context,
-                        barrierDismissible: false,
-                        builder: (dialogContext) => AlertDialog(
-                          title: const Text('Sentry Mode aktivieren?'),
-                          content: const Text(
-                            'Während Sentry Mode eingeschaltet ist, überwacht Jarvis Bewegungen. Bei erkannter Bewegung kann automatisch ein Frontkamera-Foto aufgenommen und – sofern ein vertrauenswürdiger Telegram-Chat eingerichtet ist – dorthin gesendet werden. Aktiviere diese Funktion nur mit Wissen der betroffenen Personen.',
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.of(dialogContext).pop(false),
-                              child: const Text('Abbrechen'),
-                            ),
-                            FilledButton(
-                              onPressed: () => Navigator.of(dialogContext).pop(true),
-                              child: const Text('Aktivieren'),
-                            ),
-                          ],
-                        ),
-                      );
-                      if (approved == true) {
-                        await sentry.armSentry();
-                      }
+                      await sentry.armSentry();
                     } else {
                       await sentry.disarmSentry();
                     }
@@ -833,7 +811,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              'When armed, Jarvis monitors motion. On a detected movement it can capture a front-camera photo and send it to the first explicitly trusted Telegram Chat ID. Sentry mode remains visible as ARMED in this settings card; disarm it here when it is no longer needed.',
+              'When armed, Jarvis monitors motion. Each activation requires on-device confirmation. On detected movement it can capture a front-camera photo and send it to the first explicitly trusted Telegram Chat ID. Disarm it here when it is no longer needed.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
                 height: 1.4,
