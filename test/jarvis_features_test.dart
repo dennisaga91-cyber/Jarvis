@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:private_agent/models/task_step.dart';
@@ -41,7 +42,8 @@ import 'package:private_agent/services/todo_service.dart';
 import 'package:private_agent/services/vision_perception_service.dart';
 import 'package:private_agent/services/workflow_service.dart';
 
-void main() {
+${mock}void main() {
+  setUpAll(_installSecureStorageMock);
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() async {
@@ -215,6 +217,18 @@ void main() {
       final highRisk = security.evaluateActionRisk('Transfer money and delete all personal messages');
       expect(highRisk.riskLevel, RiskLevel.high);
       expect(highRisk.requiresConfirmation, isTrue);
+
+      final sendMessage = security.evaluateActionRisk('Send a message to Alex');
+      expect(sendMessage.riskLevel, RiskLevel.high);
+      expect(sendMessage.requiresConfirmation, isTrue);
+
+      final phoneCall = security.evaluateActionRisk('Call Alex');
+      expect(phoneCall.riskLevel, RiskLevel.high);
+      expect(phoneCall.requiresConfirmation, isTrue);
+
+      final publishPost = security.evaluateActionRisk('Publish this post');
+      expect(publishPost.riskLevel, RiskLevel.high);
+      expect(publishPost.requiresConfirmation, isTrue);
     });
   });
 
