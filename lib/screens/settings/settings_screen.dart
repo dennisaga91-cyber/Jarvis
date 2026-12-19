@@ -563,6 +563,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _aiProviderCard() {
+    final localProvider = _settings.provider == 'on_device';
     return GlassCard(
       borderRadius: 22,
       padding: const EdgeInsets.all(18),
@@ -586,93 +587,100 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
             ],
           ),
-          const SizedBox(height: 18),
-          GlassTextField(
-            controller: _baseUrlController,
-            labelText: 'Base URL',
-            hintText: 'https://api.example.com/v1',
-            prefixIcon: const Icon(Icons.link_rounded, size: 20),
-            keyboardType: TextInputType.url,
-          ),
-          if (_settings.provider == 'ollama') ...[
-            const SizedBox(height: 8),
-            const Text(
-              'Ollama must already be running. 127.0.0.1 means this phone; if Ollama runs on another device, enter that device’s reachable LAN address. The model name below must already be installed on the Ollama server.',
-              style: TextStyle(fontSize: 11.5, color: Colors.amber),
+          if (!localProvider) ...[
+            const SizedBox(height: 18),
+            GlassTextField(
+              controller: _baseUrlController,
+              labelText: 'Base URL',
+              hintText: 'https://api.example.com/v1',
+              prefixIcon: const Icon(Icons.link_rounded, size: 20),
+              keyboardType: TextInputType.url,
             ),
-          ],
-          const SizedBox(height: 12),
-          GlassTextField(
-            controller: _apiKeyController,
-            labelText: 'API key',
-            obscureText: _obscureKey,
-            prefixIcon: const Icon(Icons.vpn_key_outlined, size: 20),
-            suffixIcon: IconButton(
-              icon: Icon(
-                _obscureKey ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                size: 20,
+            if (_settings.provider == 'ollama') ...[
+              const SizedBox(height: 8),
+              const Text(
+                'Ollama must already be running. 127.0.0.1 means this phone; if Ollama runs on another device, enter that device’s reachable LAN address.',
+                style: TextStyle(fontSize: 11.5, color: Colors.amber),
               ),
-              onPressed: () => setState(() => _obscureKey = !_obscureKey),
-            ),
-          ),
-          const SizedBox(height: 12),
-          GlassTextField(
-            controller: _modelController,
-            labelText: 'Model',
-            hintText: 'deepseek-chat',
-            prefixIcon: const Icon(Icons.psychology_outlined, size: 20),
-          ),
-          const SizedBox(height: 16),
-          // Save button with liquid glass styling
-          SizedBox(
-            width: double.infinity,
-            height: 48,
-            child: ElevatedButton.icon(
-              onPressed: _aiDirty ? _saveAiSettings : null,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _aiDirty
-                    ? const Color(0xFF6366F1)
-                    : Theme.of(context).colorScheme.surfaceContainerHighest,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                elevation: _aiDirty ? 4 : 0,
-              ),
-              icon: Icon(
-                _aiDirty ? Icons.save_rounded : Icons.check_circle_outline,
-                size: 18,
-              ),
-              label: Text(
-                _aiDirty ? 'Save changes' : 'Saved',
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+            ],
+            const SizedBox(height: 12),
+            GlassTextField(
+              controller: _apiKeyController,
+              labelText: 'API key',
+              obscureText: _obscureKey,
+              prefixIcon: const Icon(Icons.vpn_key_outlined, size: 20),
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _obscureKey ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                  size: 20,
+                ),
+                onPressed: () => setState(() => _obscureKey = !_obscureKey),
               ),
             ),
-          ),
-          if (_aiDirty)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Center(
-                child: Text(
-                  'Unsaved changes — tap Save to persist your API key and model.',
-                  style: TextStyle(fontSize: 11.5, color: Colors.amber),
+            const SizedBox(height: 12),
+            GlassTextField(
+              controller: _modelController,
+              labelText: 'Model',
+              hintText: 'deepseek-chat',
+              prefixIcon: const Icon(Icons.psychology_outlined, size: 20),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton.icon(
+                onPressed: _aiDirty ? _saveAiSettings : null,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _aiDirty
+                      ? const Color(0xFF6366F1)
+                      : Theme.of(context).colorScheme.surfaceContainerHighest,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  elevation: _aiDirty ? 4 : 0,
+                ),
+                icon: Icon(
+                  _aiDirty ? Icons.save_rounded : Icons.check_circle_outline,
+                  size: 18,
+                ),
+                label: Text(
+                  _aiDirty ? 'Save changes' : 'Saved',
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
                 ),
               ),
             ),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            height: 44,
-            child: OutlinedButton.icon(
-              onPressed: _aiDirty ? null : _testAiConnection,
-              icon: const Icon(Icons.network_check_rounded, size: 18),
-              label: const Text('Test AI connection and model'),
+            if (_aiDirty)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Center(
+                  child: Text(
+                    'Unsaved changes — tap Save to persist your API key and model.',
+                    style: TextStyle(fontSize: 11.5, color: Colors.amber),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              height: 44,
+              child: OutlinedButton.icon(
+                onPressed: _aiDirty ? null : _testAiConnection,
+                icon: const Icon(Icons.network_check_rounded, size: 18),
+                label: const Text('Test AI connection and model'),
+              ),
             ),
-          ),
+          ] else ...[
+            const SizedBox(height: 14),
+            const Text(
+              'Jarvis runs the language model directly on this phone. No API key, Ollama installation, or local server is required.',
+              style: TextStyle(fontSize: 12.5),
+            ),
+          ],
           const SizedBox(height: 14),
           const Divider(height: 1),
           const SizedBox(height: 10),
           GlassSwitchTile(
             title: 'Send system prompt',
-            subtitle: 'Recommended — teaches model precise phone action schema',
+            subtitle: 'Recommended — teaches the model Jarvis’ response and action format',
             icon: Icons.code_rounded,
             value: _settings.useSystemPrompt,
             onChanged: (v) => _settings.setUseSystemPrompt(v),
