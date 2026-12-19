@@ -46,9 +46,9 @@ class SecurityAlertService extends ChangeNotifier {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Bestätigung erforderlich'),
         content: Text(
-          'Jarvis möchte eine sensible Aktion ausführen:\\n\\n'
-          '$description\\n\\n'
-          '${assessment.reason}\\n\\n'
+          'Jarvis möchte eine sensible Aktion ausführen:\n\n'
+          '$description\n\n'
+          '${assessment.reason}\n\n'
           'Soll diese Aktion jetzt ausgeführt werden?',
         ),
         actions: [
@@ -70,7 +70,7 @@ class SecurityAlertService extends ChangeNotifier {
   SecurityAssessment evaluateActionRisk(String actionGoal) {
     final lower = actionGoal.toLowerCase();
     final highRisk = RegExp(
-      r'\\b(send(?:ing)?|share|publish|post|delete|remove|uninstall|factory reset|reset device|transfer|pay|purchase|buy|checkout|call|submit|place order|upload)\\b',
+      r'\b(send(?:ing)?|share|publish|post|delete|remove|uninstall|factory reset|reset device|transfer|pay|purchase|buy|checkout|call|submit|place order|upload)\b',
       caseSensitive: false,
     ).hasMatch(lower);
 
