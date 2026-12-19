@@ -1103,6 +1103,10 @@ void main() {
         settings.setModel('unpriced-model-override'),
         throwsStateError,
       );
+      await expectLater(
+        settings.setBaseUrl('https://unverified.example/v1'),
+        throwsStateError,
+      );
     });
 
     test('Requires free-tier acknowledgement and blocks unpriced custom endpoints', () async {
