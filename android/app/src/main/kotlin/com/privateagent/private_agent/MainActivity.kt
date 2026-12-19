@@ -29,7 +29,14 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Base64
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import androidx.core.content.FileProvider
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -46,6 +53,10 @@ class MainActivity : FlutterActivity() {
 
     private val channelName = "com.privateagent/accessibility"
     private val speechChannelName = "com.privateagent/speech"
+    private val secureSecretKeyAlias = "jarvis.credentials.aes.v1"
+    private val secureSecretPreferences by lazy {
+        getSharedPreferences("jarvis_secure_secrets", Context.MODE_PRIVATE)
+    }
     private var accessibilityChannel: MethodChannel? = null
     private var speechChannel: MethodChannel? = null
     private var speechRecognizer: SpeechRecognizer? = null
@@ -90,6 +101,58 @@ class MainActivity : FlutterActivity() {
 
     // Charging & Power Telemetry Receiver
     private var powerReceiver: android.content.BroadcastReceiver? = null
+
+    private fun getOrCreateSecureSecretKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = keyStore.getKey(secureSecretKeyAlias, null) as? SecretKey
+        if (existing != null) return existing
+
+        val generator = KeyGenerator.getInstance(
+            KeyProperties.KEY_ALGORITHM_AES,
+            "AndroidKeyStore"
+        )
+        val spec = KeyGenParameterSpec.Builder(
+            secureSecretKeyAlias,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true)
+            .build()
+        generator.init(spec)
+        return generator.generateKey()
+    }
+
+    private fun writeSecureSecret(key: String, value: String) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecureSecretKey())
+        val iv = cipher.iv
+        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        val packed = ByteArray(iv.size + encrypted.size)
+        System.arraycopy(iv, 0, packed, 0, iv.size)
+        System.arraycopy(encrypted, 0, packed, iv.size, encrypted.size)
+        val encoded = Base64.encodeToString(packed, Base64.NO_WRAP)
+        if (!secureSecretPreferences.edit().putString(key, encoded).commit()) {
+            throw IllegalStateException("Could not persist the encrypted credential.")
+        }
+    }
+
+    private fun readSecureSecret(key: String): String? {
+        val encoded = secureSecretPreferences.getString(key, null) ?: return null
+        val packed = Base64.decode(encoded, Base64.NO_WRAP)
+        if (packed.size < 28) {
+            throw IllegalStateException("Stored credential is incomplete and cannot be decrypted.")
+        }
+        val iv = packed.copyOfRange(0, 12)
+        val encrypted = packed.copyOfRange(12, packed.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            Cipher.DECRYPT_MODE,
+            getOrCreateSecureSecretKey(),
+            GCMParameterSpec(128, iv)
+        )
+        return String(cipher.doFinal(encrypted), Charsets.UTF_8)
+    }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -675,6 +738,37 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // Encrypt credential values with a non-exportable Android Keystore key.
+        val secureChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.privateagent/security"
+        )
+        secureChannel.setMethodCallHandler { call, result ->
+            try {
+                val key = call.argument<String>("key")?.trim().orEmpty()
+                require(key.matches(Regex("[A-Za-z0-9_.-]{1,80}"))) {
+                    "Invalid secure-storage key."
+                }
+                when (call.method) {
+                    "readSecret" -> result.success(readSecureSecret(key))
+                    "writeSecret" -> {
+                        val value = call.argument<String>("value") ?: ""
+                        writeSecureSecret(key, value)
+                        result.success(true)
+                    }
+                    "deleteSecret" -> {
+                        if (!secureSecretPreferences.edit().remove(key).commit()) {
+                            throw IllegalStateException("Could not delete the encrypted credential.")
+                        }
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (error: Exception) {
+                result.error("SECURE_STORAGE_ERROR", error.message ?: "Secure storage operation failed.", null)
+            }
+        }
 
         // Native Continuous Speech Channel
         val sChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, speechChannelName)
