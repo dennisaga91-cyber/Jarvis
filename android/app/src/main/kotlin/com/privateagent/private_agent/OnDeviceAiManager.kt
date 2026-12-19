@@ -301,7 +301,7 @@ class OnDeviceAiManager(context: Context) :
 
                 val conversation = activeEngine.createConversation(config)
                 val response = conversation.use {
-                    it.sendMessage(userMessage).toString().trim()
+                    it.sendMessage(userMessage).text.trim()
                 }
                 if (response.isEmpty()) {
                     throw IllegalStateException("The on-device model returned an empty response.")
