@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 
+import '../../services/ai_service.dart';
 import '../../services/personality_service.dart';
 import '../../services/settings_service.dart';
 import '../../services/telegram_service.dart';
@@ -195,6 +196,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
         SnackBar(content: Text('Secure save failed: $error')),
       );
     }
+  }
+
+  Future<void> _testAiConnection() async {
+    if (_aiDirty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Save the AI settings before testing the connection.')),
+      );
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Testing AI connection…'),
+        duration: Duration(seconds: 15),
+      ),
+    );
+    final result = await AiService.instance.testConnection();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(result),
+          duration: const Duration(seconds: 8),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   @override
@@ -419,6 +447,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
             prefixIcon: const Icon(Icons.link_rounded, size: 20),
             keyboardType: TextInputType.url,
           ),
+          if (_settings.provider == 'ollama') ...[
+            const SizedBox(height: 8),
+            const Text(
+              'Ollama must already be running. 127.0.0.1 means this phone; if Ollama runs on another device, enter that device’s reachable LAN address. The model name below must already be installed on the Ollama server.',
+              style: TextStyle(fontSize: 11.5, color: Colors.amber),
+            ),
+          ],
           const SizedBox(height: 12),
           GlassTextField(
             controller: _apiKeyController,
@@ -475,6 +510,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: OutlinedButton.icon(
+              onPressed: _aiDirty ? null : _testAiConnection,
+              icon: const Icon(Icons.network_check_rounded, size: 18),
+              label: const Text('Test AI connection and model'),
+            ),
+          ),
           const SizedBox(height: 14),
           const Divider(height: 1),
           const SizedBox(height: 10),
