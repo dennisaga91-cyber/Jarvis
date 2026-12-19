@@ -12,7 +12,7 @@ import 'package:private_agent/services/settings_service.dart';
 import 'package:private_agent/services/voice_service.dart';
 import 'package:private_agent/services/workflow_service.dart';
 
-${mock}final Map<String, String> _secureStorageValues = <String, String>{};
+final Map<String, String> _secureStorageValues = <String, String>{};
 
 void _installSecureStorageMock() {
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
