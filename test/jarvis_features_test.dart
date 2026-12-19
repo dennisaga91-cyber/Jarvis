@@ -44,6 +44,34 @@ import 'package:private_agent/services/workflow_service.dart';
 
 final Map<String, String> _secureStorageValues = <String, String>{};
 
+final List<MethodCall> _onDeviceAiCalls = <MethodCall>[];
+
+void _installOnDeviceAiMock() {
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(
+    const MethodChannel('com.privateagent/on_device_ai'),
+    (MethodCall call) async {
+      _onDeviceAiCalls.add(call);
+      switch (call.method) {
+        case 'generate':
+          return 'Local multimodal response';
+        case 'status':
+          return <String, Object>{
+            'modelInstalled': true,
+            'modelLoaded': false,
+            'backend': 'not loaded',
+          };
+        case 'deleteModel':
+        case 'unloadModel':
+          return <String, Object>{'modelInstalled': false, 'modelLoaded': false};
+        default:
+          throw MissingPluginException('No on-device AI mock for ${call.method}.');
+      }
+    },
+  );
+}
+
+
 void _installSecureStorageMock() {
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       .setMockMethodCallHandler(
@@ -71,10 +99,14 @@ void _installSecureStorageMock() {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(_installSecureStorageMock);
+  setUpAll(() {
+    _installSecureStorageMock();
+    _installOnDeviceAiMock();
+  });
 
   setUp(() async {
     _secureStorageValues.clear();
+    _onDeviceAiCalls.clear();
     SharedPreferences.setMockInitialValues({});
   });
 
@@ -1177,6 +1209,47 @@ void main() {
       );
 
       await settings.setProvider('on_device');
+    });
+  });
+
+  group('Local Gemma multimodal routing', () {
+    test('Routes Jarvis Eye image analysis through the local model', () async {
+      final settings = SettingsService.instance;
+      await settings.init();
+      await settings.setProvider('on_device');
+
+      final result = await AiService.instance.completeMultimodal(
+        prompt: 'Describe the object in this photo.',
+        base64Image: 'data:image/jpeg;base64,aGVsbG8=',
+      );
+
+      expect(result, 'Local multimodal response');
+      expect(_onDeviceAiCalls, hasLength(1));
+      final arguments = Map<String, dynamic>.from(
+        _onDeviceAiCalls.single.arguments as Map,
+      );
+      expect(arguments['message'], 'Describe the object in this photo.');
+      expect(arguments['imageBase64'], 'aGVsbG8=');
+    });
+
+    test('Routes an audio clip through the local model without a cloud provider', () async {
+      final settings = SettingsService.instance;
+      await settings.init();
+      await settings.setProvider('on_device');
+
+      final result = await AiService.instance.completeAudioMultimodal(
+        prompt: 'Transcribe the spoken words.',
+        base64Audio: 'data:audio/wav;base64,YXVkaW8=',
+        format: 'wav',
+      );
+
+      expect(result, 'Local multimodal response');
+      expect(_onDeviceAiCalls, hasLength(1));
+      final arguments = Map<String, dynamic>.from(
+        _onDeviceAiCalls.single.arguments as Map,
+      );
+      expect(arguments['message'], 'Transcribe the spoken words.');
+      expect(arguments['audioBase64'], 'YXVkaW8=');
     });
   });
 

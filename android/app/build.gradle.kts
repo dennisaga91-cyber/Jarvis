@@ -58,7 +58,7 @@ flutter {
 dependencies {
     // Google's on-device language-model runtime. The multi-GB model is
     // downloaded separately into app-private storage after user consent.
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.0")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
     // Required by flutter_local_notifications for java.time support below API 26+.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

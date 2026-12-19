@@ -4,7 +4,9 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
+import android.util.Base64
 import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
@@ -262,6 +264,8 @@ class OnDeviceAiManager(context: Context) :
 
         val systemPrompt = arguments?.get("systemPrompt")?.toString().orEmpty()
         val rawHistory = arguments?.get("history") as? List<*> ?: emptyList<Any>()
+        val imageBase64 = arguments?.get("imageBase64")?.toString()?.trim().orEmpty()
+        val audioBase64 = arguments?.get("audioBase64")?.toString()?.trim().orEmpty()
 
         inferenceExecutor.execute {
             try {
@@ -299,12 +303,26 @@ class OnDeviceAiManager(context: Context) :
                     )
                 )
 
+                val mediaContents = mutableListOf<Content>()
+                if (imageBase64.isNotEmpty()) {
+                    val payload = imageBase64.substringAfter("base64,", imageBase64)
+                    mediaContents.add(Content.ImageBytes(Base64.decode(payload, Base64.DEFAULT)))
+                }
+                if (audioBase64.isNotEmpty()) {
+                    val payload = audioBase64.substringAfter("base64,", audioBase64)
+                    mediaContents.add(Content.AudioBytes(Base64.decode(payload, Base64.DEFAULT)))
+                }
+                mediaContents.add(Content.Text(userMessage))
+
                 val conversation = activeEngine.createConversation(config)
-                // LiteRT-LM 0.20.0 exposes the completed response through
-                // Message.toString(); the text property is not present on this
-                // artifact version.
+                // LiteRT-LM 0.21.0 returns the completed answer through Message.toString().
+                // Image/audio bytes are consumed on-device and are never uploaded.
                 val response = conversation.use {
-                    it.sendMessage(userMessage).toString().trim()
+                    if (imageBase64.isNotEmpty() || audioBase64.isNotEmpty()) {
+                        it.sendMessage(Contents.of(mediaContents)).toString().trim()
+                    } else {
+                        it.sendMessage(userMessage).toString().trim()
+                    }
                 }
                 if (response.isEmpty()) {
                     throw IllegalStateException("The on-device model returned an empty response.")
@@ -328,13 +346,16 @@ class OnDeviceAiManager(context: Context) :
             EngineConfig(
                 modelPath = modelFile.absolutePath,
                 backend = Backend.GPU(),
+                visionBackend = Backend.GPU(),
+                audioBackend = Backend.CPU(),
+                maxNumImages = 1,
                 cacheDir = cachePath
             )
         )
         try {
             gpuEngine.initialize()
             engine = gpuEngine
-            activeBackend = "GPU"
+            activeBackend = "GPU (vision GPU, audio CPU)"
             lastError = null
             return gpuEngine
         } catch (gpuError: Exception) {
@@ -345,13 +366,16 @@ class OnDeviceAiManager(context: Context) :
                 EngineConfig(
                     modelPath = modelFile.absolutePath,
                     backend = Backend.CPU(),
+                    visionBackend = Backend.CPU(),
+                    audioBackend = Backend.CPU(),
+                    maxNumImages = 1,
                     cacheDir = cachePath
                 )
             )
             try {
                 cpuEngine.initialize()
                 engine = cpuEngine
-                activeBackend = "CPU"
+                activeBackend = "CPU (text, vision and audio)"
                 lastError = "GPU backend unavailable; using CPU."
                 return cpuEngine
             } catch (cpuError: Exception) {

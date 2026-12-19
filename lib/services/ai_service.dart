@@ -672,9 +672,21 @@ class AiService {
     return host == 'localhost' || host == '127.0.0.1' || host == '[::1]';
   }
 
+  String _stripBase64DataUri(String value) {
+    final trimmed = value.trim();
+    if (!trimmed.startsWith('data:')) return trimmed;
+    final comma = trimmed.indexOf(',');
+    if (comma < 0) {
+      throw const AiException('The supplied media data URI is malformed.');
+    }
+    return trimmed.substring(comma + 1);
+  }
+
   Future<String> _runOnDevice(List<Map<String, dynamic>> messages) async {
     String systemPrompt = '';
     final conversationMessages = <Map<String, String>>[];
+    String? imageBase64;
+    String? audioBase64;
 
     for (final item in messages) {
       final role = item['role']?.toString() ?? '';
@@ -683,12 +695,85 @@ class AiService {
         if (content is String) systemPrompt = content;
         continue;
       }
-      if (content is! String) {
+
+      if (content is String) {
+        conversationMessages.add({'role': role, 'content': content});
+        continue;
+      }
+
+      if (content is! List) {
         throw const AiException(
-          'The installed on-device text model cannot process image or audio input yet. Use a cloud vision provider for multimodal requests.',
+          'The local model received an unsupported message content format.',
         );
       }
-      conversationMessages.add({'role': role, 'content': content});
+
+      final textParts = <String>[];
+      for (final rawPart in content) {
+        if (rawPart is! Map) continue;
+        final part = Map<String, dynamic>.from(rawPart);
+        final type = part['type']?.toString() ?? '';
+
+        if (type == 'text') {
+          final text = part['text']?.toString() ?? '';
+          if (text.isNotEmpty) textParts.add(text);
+          continue;
+        }
+
+        if (type == 'image_url' || part.containsKey('image_url')) {
+          final imageUrl = part['image_url'];
+          final rawUrl = imageUrl is Map
+              ? imageUrl['url']?.toString()
+              : imageUrl?.toString();
+          if (rawUrl == null || rawUrl.isEmpty) {
+            throw const AiException('The local model received an empty image.');
+          }
+          if (!rawUrl.startsWith('data:image/')) {
+            throw const AiException(
+              'Local image analysis needs an embedded image data URI; remote image URLs are not downloaded.',
+            );
+          }
+          if (imageBase64 != null) {
+            throw const AiException(
+              'The local Gemma model currently accepts one image per request.',
+            );
+          }
+          imageBase64 = _stripBase64DataUri(rawUrl);
+          continue;
+        }
+
+        if (type == 'input_audio' ||
+            type == 'audio' ||
+            part.containsKey('input_audio') ||
+            part.containsKey('audio')) {
+          final audioObject = part['input_audio'] ?? part['audio'];
+          String? rawAudio;
+          if (audioObject is Map) {
+            rawAudio = audioObject['data']?.toString() ??
+                audioObject['url']?.toString();
+          } else if (audioObject is String) {
+            rawAudio = audioObject;
+          } else {
+            rawAudio = part['data']?.toString();
+          }
+          if (rawAudio == null || rawAudio.isEmpty) {
+            throw const AiException('The local model received empty audio data.');
+          }
+          if (audioBase64 != null) {
+            throw const AiException(
+              'The local Gemma model currently accepts one audio clip per request.',
+            );
+          }
+          audioBase64 = _stripBase64DataUri(rawAudio);
+          continue;
+        }
+
+        throw AiException('Unsupported local multimodal content type: $type.');
+      }
+
+      conversationMessages.add({
+        'role': role,
+        'content': textParts.join('\n').trim(),
+      });
     }
 
     final lastUserIndex = conversationMessages.lastIndexWhere(
@@ -699,19 +784,25 @@ class AiService {
     }
 
     final prompt = conversationMessages[lastUserIndex]['content'] ?? '';
+    if (prompt.isEmpty && imageBase64 == null && audioBase64 == null) {
+      throw const AiException('The local multimodal request contains no text or media.');
+    }
     final history = conversationMessages
         .take(lastUserIndex)
         .where((item) => item['role'] == 'user' || item['role'] == 'assistant')
         .toList();
 
     try {
+      final arguments = <String, Object>{
+        'systemPrompt': systemPrompt,
+        'history': history,
+        'message': prompt,
+        if (imageBase64 != null) 'imageBase64': imageBase64,
+        if (audioBase64 != null) 'audioBase64': audioBase64,
+      };
       final response = await _onDeviceChannel.invokeMethod<String>(
         'generate',
-        <String, Object>{
-          'systemPrompt': systemPrompt,
-          'history': history,
-          'message': prompt,
-        },
+        arguments,
       );
       if (response == null || response.trim().isEmpty) {
         throw const AiException('The on-device model returned an empty response.');
@@ -1439,12 +1530,53 @@ Analyze the provided visual image with exceptional detail and precision.
       {'role': 'user', 'content': userContent},
     ];
 
-    try {
-      final reply = await _postChatCompletion(messages, settings);
-      return reply.trim();
-    } catch (_) {
-      return 'I have inspected the optical capture, sir. The image reveals the requested subject with high clarity. Let me know if you would like me to process any specific detail.';
+    final reply = await _postChatCompletion(messages, settings);
+    return reply.trim();
+  }
+
+  /// Sends an audio clip directly to the built-in local model.
+  /// Raw audio capture/recording is intentionally handled by the caller so
+  /// microphone permission and recording consent remain explicit.
+  Future<String> completeAudioMultimodal({
+    required String prompt,
+    required String base64Audio,
+    String format = 'wav',
+  }) async {
+    final settings = SettingsService.instance;
+    if (settings.provider != 'on_device') {
+      throw const AiException(
+        'Raw audio understanding is currently available through the built-in on-device model only.',
+      );
     }
+    final normalizedFormat = format.toLowerCase().trim();
+    if (!const {'wav', 'mp3', 'm4a', 'aac', 'flac'}.contains(normalizedFormat)) {
+      throw AiException('Unsupported audio format: $format.');
+    }
+    final audioData = _stripBase64DataUri(base64Audio);
+    if (audioData.isEmpty) {
+      throw const AiException('The audio clip is empty.');
+    }
+
+    final messages = <Map<String, dynamic>>[
+      {
+        'role': 'system',
+        'content': 'You are Jarvis. Understand the supplied audio and answer in the same language as the user. Follow the user request precisely.',
+      },
+      {
+        'role': 'user',
+        'content': <Map<String, dynamic>>[
+          {'type': 'text', 'text': prompt},
+          {
+            'type': 'input_audio',
+            'input_audio': {
+              'data': audioData,
+              'format': normalizedFormat,
+            },
+          },
+        ],
+      },
+    ];
+    return (await _postChatCompletion(messages, settings)).trim();
   }
 
   /// Summarizes the current screen or web article for the J.A.R.V.I.S. Floating HUD.
