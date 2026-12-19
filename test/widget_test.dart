@@ -81,6 +81,15 @@ ${mock}void main() {
 
       await settings.setThemeMode(ThemeMode.dark);
       expect(settings.themeMode, ThemeMode.dark);
+
+      await settings.setApiKey('test-api-key');
+      expect(settings.apiKey, 'test-api-key');
+      final preferences = await SharedPreferences.getInstance();
+      expect(preferences.getString('ai_api_key'), isNull);
+      expect(_secureStorageValues['ai_api_key'], 'test-api-key');
+
+      await settings.setConfirmRiskyActions(false);
+      expect(settings.confirmRiskyActions, isTrue);
     });
 
     test('persists the interaction mode, defaulting to agent', () async {
