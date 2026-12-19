@@ -127,59 +127,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _chatsController.text.trim() != _settings.telegramAllowedChats.join(', ');
 
   Future<void> _saveTelegramSettings() async {
-    await _settings.setTelegramToken(_tokenController.text.trim());
-    await _settings.setTelegramAllowedChats(
-      _chatsController.text
-          .split(RegExp(r'[,\s]+'))
-          .where((s) => s.isNotEmpty)
-          .toList(),
-    );
-    if (_settings.telegramEnabled) {
-      await _telegram.restart();
-    }
-    if (!mounted) return;
-    setState(() {});
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: const Row(
-            children: [
-              Icon(Icons.check_circle_outline, color: Colors.greenAccent, size: 20),
-              SizedBox(width: 10),
-              Text('Telegram configuration saved & reloaded'),
-            ],
-          ),
-          duration: const Duration(seconds: 2),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        ),
+    try {
+      await _settings.setTelegramToken(_tokenController.text.trim());
+      await _settings.setTelegramAllowedChats(
+        _chatsController.text
+            .split(RegExp(r'[,\\s]+'))
+            .where((s) => s.isNotEmpty)
+            .toList(),
       );
+      if (_settings.telegramEnabled) {
+        await _telegram.restart();
+      }
+      if (!mounted) return;
+      setState(() {});
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: const Row(
+              children: [
+                Icon(Icons.check_circle_outline, color: Colors.greenAccent, size: 20),
+                SizedBox(width: 10),
+                Text('Telegram settings saved; only listed Chat IDs are trusted'),
+              ],
+            ),
+            duration: const Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRe  Future<void> _saveAiSettings() async {
+    try {
+      await _settings.setBaseUrl(_baseUrlController.text);
+      await _settings.setApiKey(_apiKeyController.text);
+      await _settings.setModel(_modelController.text);
+      if (!mounted) return;
+      setState(() {});
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: const Row(
+              children: [
+                Icon(Icons.check_circle_outline, color: Colors.greenAccent, size: 20),
+                SizedBox(width: 10),
+                Text('AI provider settings saved securely'),
+              ],
+            ),
+            duration: const Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+        );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Secure save failed: $error')),
+      );
+    }
   }
 
-  Future<void> _saveAiSettings() async {
-    await _settings.setBaseUrl(_baseUrlController.text);
-    await _settings.setApiKey(_apiKeyController.text);
-    await _settings.setModel(_modelController.text);
-    if (!mounted) return;
-    setState(() {});
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: const Row(
-            children: [
-              Icon(Icons.check_circle_outline, color: Colors.greenAccent, size: 20),
-              SizedBox(width: 10),
-              Text('AI provider settings saved successfully'),
-            ],
-          ),
-          duration: const Duration(seconds: 2),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        ),
-      );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -757,6 +761,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.send_rounded,
             value: _settings.telegramEnabled,
             onChanged: (v) async {
+              if (v && !_settings.telegramCanStart) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Enter a Bot Token and at least one trusted Telegram Chat ID first.'),
+                  ),
+                );
+                return;
+              }
               await _settings.setTelegramEnabled(v);
               if (v) {
                 await _telegram.start();
@@ -783,8 +795,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           GlassTextField(
             controller: _chatsController,
             labelText: 'Allowed Chat IDs',
-            hintText: 'Comma-separated (leave empty for auto-pairing)',
+            hintText: 'Required; comma-separated Chat IDs',
             prefixIcon: const Icon(Icons.group_outlined, size: 20),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Only these Chat IDs can control Jarvis. Unknown chats are ignored; automatic first-contact pairing is disabled.',
+            style: TextStyle(fontSize: 11.5, color: Colors.white60),
           ),
           const SizedBox(height: 14),
           SizedBox(
@@ -896,7 +913,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                         ),
                         Text(
-                          'Send /start or /pair to your bot in Telegram to auto-pair, or enter Chat IDs above.',
+                          'Enter one or more trusted Telegram Chat IDs above and save. Other accounts cannot control this device.',
                           style: TextStyle(
                             fontSize: 11,
                             color: Theme.of(context).colorScheme.onSurfaceVariant,
