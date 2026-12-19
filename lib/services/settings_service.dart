@@ -227,6 +227,7 @@ class SettingsService extends ChangeNotifier {
   /// Prices and limits checked against official provider pages on 19.12.2026.
   /// API use is separate from consumer subscriptions such as ChatGPT Plus.
   static const String providerPricingCheckedAt = '19.12.2026';
+
   static const Map<String, AiProviderBillingInfo> providerBilling = {
     'on_device': AiProviderBillingInfo(
       subscription: 'Kein Abo.',
