@@ -31,6 +31,30 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      # Keep the preview signature stable across GitHub-hosted runners.
+      # This is a test-only Android debug key, not a production release key.
+      - name: Restore preview signing keystore
+        id: preview-signing
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: jarvis-preview-debug-signing-v1
+
+      - name: Create preview signing keystore on cache miss
+        if: steps.preview-signing.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.android"
+          keytool -genkeypair -v \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android \
+            -keypass android \
+            -alias androiddebugkey \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
       - name: Install stable Flutter
         uses: subosito/flutter-action@v2.23.0
         with:
