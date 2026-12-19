@@ -966,6 +966,16 @@ You cannot directly tap the screen in this mode. If the user asks you to perform
     return [];
   }
 
+  void _ensurePaidUsageAuthorized(SettingsService settings) {
+    final billing = SettingsService.providerBilling[settings.provider];
+    if (billing?.requiresPaidConsent == true && !settings.paidUsageAuthorized) {
+      throw const AiException(
+        'Paid API requests are blocked. Open Settings, review the provider prices, '
+        'and explicitly enable paid usage for this provider first.',
+      );
+    }
+  }
+
   /// Streams conversational tokens in real time (Chat mode typewriter effect).
   Stream<String> chatStream({
     required String message,
@@ -994,6 +1004,8 @@ You cannot directly tap the screen in this mode. If the user asks you to perform
       return;
     }
 
+    _ensurePaidUsageAuthorized(settings);
+
     if (settings.apiKey.isEmpty && !_isLocalBackend) {
       throw const AiException(
         'No API key configured. Open Settings and add one first.',
@@ -1018,7 +1030,7 @@ You cannot directly tap the screen in this mode. If the user asks you to perform
           'Mozilla/5.0 (Linux; Android 14) '
           'AppleWebKit/537.36 (KHTML, like Gecko) '
           'Chrome/120.0.0.0 Mobile Safari/537.36',
-      if (settings.provider == 'openrouter') ...{
+      if (settings.provider.startsWith('openrouter')) ...{
         'HTTP-Referer': 'https://privateagent.local',
         'X-Title': 'JARVIS',
       },
@@ -1455,6 +1467,8 @@ The user is viewing an article or screen on their device and requested an execut
     if (settings.provider == 'on_device') {
       return _runOnDevice(messages);
     }
+
+    _ensurePaidUsageAuthorized(settings);
 
     if (settings.apiKey.isEmpty && !_isLocalBackend) {
       throw const AiException(
