@@ -140,12 +140,24 @@ class SettingsService extends ChangeNotifier {
 
   /// AI providers. The on-device option uses the bundled LiteRT-LM runtime
   /// and does not require Ollama, an API key, or a separately installed app.
+  /// The two explicitly labelled cloud presets below use free, rate-limited
+  /// API tiers; availability and quotas can change with provider policies.
   static const Map<String, ({String label, String baseUrl, String model})>
   providers = {
     'on_device': (
       label: 'On-device AI (Gemma 4)',
       baseUrl: '',
       model: 'gemma-4-E2B-it',
+    ),
+    'groq_free': (
+      label: 'Groq Cloud (Free Plan · limited)',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      model: 'openai/gpt-oss-120b',
+    ),
+    'openrouter_free': (
+      label: 'OpenRouter (Free Models · limited)',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      model: 'openrouter/free',
     ),
     'deepseek': (
       label: 'DeepSeek',
