@@ -30,7 +30,7 @@ class NetworkAuditReport {
   final String subnetPrefix;
   final int totalDevicesFound;
   final List<NetworkDevice> devices;
-  final int securityScore; // 0 to 100
+  final int securityScore; // 0 to 100; -1 when no trustworthy result exists
   final List<String> vulnerabilities;
   /// Total duration of the scan in milliseconds; this is not ICMP ping latency.
   final int scanDurationMs;
