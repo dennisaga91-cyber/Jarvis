@@ -12,7 +12,7 @@
 [![Android](https://img.shields.io/badge/Android-API%2026%2B%20(8.0--15)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
 [![Release](https://img.shields.io/badge/Release-v1.1.0-blue?style=for-the-badge&logo=github)](https://github.com/AbuZar-Ansarii/Jarvis/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge)](LICENSE)
-[![Privacy](https://img.shields.io/badge/Privacy-100%25%20Local--First-00E5FF?style=for-the-badge&logo=shield&logoColor=black)](https://ollama.com)
+[![Privacy](https://img.shields.io/badge/Privacy-Configurable%20Local--First-00E5FF?style=for-the-badge&logo=shield&logoColor=black)](https://ollama.com)
 [![Hermes](https://img.shields.io/badge/Hermes-Self--Evolving%20Engine-BA68C8?style=for-the-badge&logo=openai&logoColor=white)](https://nousresearch.com)
 [![UI](https://img.shields.io/badge/Design-Liquid%20Glass%20HUD-6366F1?style=for-the-badge&logo=material-design&logoColor=white)](https://flutter.dev)
 [![TTS](https://img.shields.io/badge/Audio-Microsoft%20Studio%20Neural-FFB300?style=for-the-badge&logo=microsoftexcel&logoColor=black)](https://azure.microsoft.com)
@@ -27,6 +27,9 @@
 
 ## 🌟 System Overview
 
+> **Privacy and connectivity:** Jarvis is configurable for local-first use, but it does not start in fully offline mode by default. DeepSeek is the default AI provider, and Neural Voice may send text to a remote Edge-TTS service. To use local processing, configure a reachable Ollama endpoint and enable Local-First Privacy Mode. Telegram and Smart Home integrations are opt-in. The Android Keystore stores configured API, Telegram and Home Assistant credentials on-device; never commit credentials or signing keys to the repository.
+
+
 **J.A.R.V.I.S.** (PrivateAgent) is an autonomous, on-device AI assistant, system automation framework, and cybernetic operating HUD for Android, architected and built by **Abuzar**. 
 
 Unlike conventional voice assistants that merely return web searches or canned voice responses, J.A.R.V.I.S. acts as a true autonomous operator on your smartphone. By coupling on-device accessibility inspection, native sensor hardware access, multimodal machine vision, and OpenAI-compatible LLM backends (cloud or 100% offline via Ollama), J.A.R.V.I.S. can:
@@ -35,7 +38,7 @@ Unlike conventional voice assistants that merely return web searches or canned v
 - **Project Dual Cinematic 3D Holograms**: Render an interactive gyroscopic Arc Reactor consciousness core or a translucent 3D Iron Man hologram suit bust with dynamic audio-reactive aura colors.
 - **Sense Your Physical Environment**: Detect mid-air hand gestures using optical proximity hardware, monitor room movement using accelerometer watchdog sentries, and calculate aircraft overhead via ADS-B telemetry.
 - **Evolve and Self-Improve (Hermes Engine)**: Distill repetitive app interactions into executable macro skills and persist learned operator preferences across `SOUL.md`, `USER.md`, and `AGENT.md` context files.
-- **Guarantee Complete Privacy**: Built with a strict **Local-First Privacy Architecture** with zero embedded trackers, zero telemetry analytics, and complete compatibility with fully offline, on-device Ollama instances.
+- **Configurable Local-First Mode**: Supports a local Ollama endpoint and on-device Android TTS. This mode is opt-in; the default provider is DeepSeek, and Neural Voice may use a remote Edge-TTS service. The default configuration is not fully offline.
 
 ---
 
@@ -272,10 +275,10 @@ Point your device camera at physical objects, papers, or computer screens.
 
 ### 9. 🛡️ Stark Network Auditing & Wi-Fi Vulnerability Scan
 Full cyber defense and IoT reconnaissance sweep on your local Wi-Fi network.
-- **Subnet Sweeper**: Concurrently pings the entire local subnet (`192.168.x.0/24` or `10.x.x.0/24`).
+- **Selected-Host Scanner**: Probes the gateway, this device, observed ARP entries, and a limited set of common LAN addresses. It does not inventory every host in the subnet.
 - **Hardware ARP Inspection**: Reads `/proc/net/arp` natively to resolve MAC addresses and determine device manufacturers (Apple, Samsung, Google, Espressif IoT, Raspberry Pi).
 - **Vulnerability Port Audit**: Probes critical security ports: `21` (FTP), `22` (SSH), `23` (Telnet), `80/443` (Web), `554` (RTSP IP Video Camera), and `8080` (HTTP Proxy).
-- **Surveillance Camera Detector**: Automatically flags unencrypted RTSP video streams from IP security cameras and generates an overall network security score ($0–100\%$).
+- **Preliminary Port-Exposure Indicator**: Flags selected Telnet, FTP, and RTSP ports among scanned hosts. The score is a simple heuristic, not a complete network security audit; failed scans show no score.
 
 ---
 
@@ -283,21 +286,22 @@ Full cyber defense and IoT reconnaissance sweep on your local Wi-Fi network.
 
 ### 🚨 Sentry Mode (Anti-Theft Watchdog)
 Transform your phone into an armed security station when you step away from your desk:
-1. **Arming**: Say *"Jarvis, activate sentry protocol"* or tap the Sentry switch.
+1. **Arming**: Say *"Jarvis, activate sentry protocol"* or tap the Sentry switch. Every activation requires visible on-device confirmation.
 2. **Motion Detection**: Employs continuous accelerometer monitoring via native Kotlin sensor listeners.
-3. **Silent Capture**: The instant the phone is moved or picked up, J.A.R.V.I.S. silently captures a front-camera snapshot of the intruder via the Camera2 API.
+3. **Camera Capture**: On detected movement, Jarvis may capture a front-camera photo; Android camera permissions and the system privacy indicator apply.
 4. **Vocal Deterrence**: Booms a loud, commanding security alert through the speakers:
    > *"Security violation detected. Spatial coordinates and facial telemetry logged and dispatched."*
-5. **Telegram Dispatch**: Automatically uploads the intruder's photo, breach timestamp, and coordinates to your private Telegram chat.
+5. **Telegram Dispatch**: If a trusted Telegram Chat ID is configured, the photo and alert can be sent there. Only explicitly allow-listed Chat IDs are accepted.
+The sensor listener is tied to the Android activity lifecycle; reliable always-on background operation is not claimed and must be tested on the target device.
 
 ### ✈️ Telegram Bot Remote Terminal
 Full remote control of your smartphone from any other device running Telegram:
 - **Long-Polling Engine**: Connects via `telegram_service.dart` with zero webhook setup required.
 - **Remote Commands**:
   - `/status`: Checks device battery, active task, and accessibility status.
-  - `/screenshot`: Captures current phone screen and transmits high-res PNG back to Telegram.
+  - `/screenshot`: Captures and sends the current screen only after on-device approval.
   - `/cancel` or `/stop`: Terminates any running automation task immediately.
-  - `<Any Task Prose>`: Type *"Open Uber and check price to airport"* — J.A.R.V.I.S. executes the task on your phone and sends back the final screenshot!
+  - `<Any Task Prose>`: Type *"Open Uber and check price to airport"* — J.A.R.V.I.S. executes the task on your phone. Automatic final screenshots are off by default and require a separate opt-in setting.
 
 ---
 
@@ -330,7 +334,7 @@ Record manual screen workflows and codify them into permanent, self-executable s
 
 J.A.R.V.I.S. bypasses standard robotic Android TTS engines by integrating **Microsoft Studio Neural Voices** through a low-latency Edge-TTS pipeline:
 
-- **Zero API Keys Required**: Streams high-fidelity MP3 neural audio directly without requiring an Azure subscription.
+- **No Azure Subscription Required**: Neural audio is requested from a remote Edge-TTS service; this is not offline speech synthesis and requires an internet connection.
 - **Intelligent Local Caching**: MD5-hashes spoken responses to disk; recurring phrases speak instantaneously with zero bandwidth usage.
 - **Voice Preset Catalog**:
   - **`en-GB-RyanNeural`** *(Default)*: Authentic Paul Bettany British JARVIS style — warm, articulate, and poised.
