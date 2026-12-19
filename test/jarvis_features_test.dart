@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:private_agent/models/task_step.dart';
@@ -41,10 +42,39 @@ import 'package:private_agent/services/todo_service.dart';
 import 'package:private_agent/services/vision_perception_service.dart';
 import 'package:private_agent/services/workflow_service.dart';
 
+final Map<String, String> _secureStorageValues = <String, String>{};
+
+void _installSecureStorageMock() {
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(
+    const MethodChannel('com.privateagent/security'),
+    (MethodCall call) async {
+      final arguments = call.arguments as Map<dynamic, dynamic>? ?? const {};
+      final key = arguments['key']?.toString() ?? '';
+      switch (call.method) {
+        case 'readSecret':
+          return _secureStorageValues[key];
+        case 'writeSecret':
+          _secureStorageValues[key] = arguments['value']?.toString() ?? '';
+          return true;
+        case 'deleteSecret':
+          _secureStorageValues.remove(key);
+          return true;
+        default:
+          throw MissingPluginException(
+            'No secure-storage mock for ${call.method}.',
+          );
+      }
+    },
+  );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(_installSecureStorageMock);
 
   setUp(() async {
+    _secureStorageValues.clear();
     SharedPreferences.setMockInitialValues({});
   });
 
@@ -215,6 +245,18 @@ void main() {
       final highRisk = security.evaluateActionRisk('Transfer money and delete all personal messages');
       expect(highRisk.riskLevel, RiskLevel.high);
       expect(highRisk.requiresConfirmation, isTrue);
+
+      final sendMessage = security.evaluateActionRisk('Send a message to Alex');
+      expect(sendMessage.riskLevel, RiskLevel.high);
+      expect(sendMessage.requiresConfirmation, isTrue);
+
+      final phoneCall = security.evaluateActionRisk('Call Alex');
+      expect(phoneCall.riskLevel, RiskLevel.high);
+      expect(phoneCall.requiresConfirmation, isTrue);
+
+      final publishPost = security.evaluateActionRisk('Publish this post');
+      expect(publishPost.riskLevel, RiskLevel.high);
+      expect(publishPost.requiresConfirmation, isTrue);
     });
   });
 
@@ -246,6 +288,16 @@ void main() {
         body: 'I have arrived safely',
       );
       expect(smsDraft.channel, MessageChannel.sms);
+    });
+  });
+
+  group('AI language behavior', () {
+    test('Chat prompts require replies in the user language', () {
+      final prompt = AiService.instance.buildChatSystemPrompt(
+        'Hallo Jarvis, wie geht es dir?',
+      );
+      expect(prompt, contains("same language as the user's latest message"));
+      expect(prompt, contains('natural, fluent German'));
     });
   });
 
@@ -955,13 +1007,32 @@ void main() {
         devices: [dev],
         securityScore: 85,
         vulnerabilities: ['RTSP Video feed exposed on port 554'],
-        pingLatencyMs: 12,
+        scanDurationMs: 12,
         auditedAt: DateTime.now(),
       );
 
       expect(report.totalDevicesFound, 4);
       expect(report.securityScore, 85);
       expect(report.vulnerabilities.first, contains('RTSP Video feed'));
+
+      final failedReport = NetworkAuditReport(
+        localIp: 'Unavailable',
+        subnetPrefix: 'Subnet unavailable',
+        totalDevicesFound: 0,
+        devices: const [],
+        securityScore: -1,
+        vulnerabilities: const [
+          'Network scan failed; no security assessment is available.',
+        ],
+        scanDurationMs: 0,
+        isSuccessful: false,
+        errorMessage: 'permission denied',
+        auditedAt: DateTime.now(),
+      );
+      expect(failedReport.isSuccessful, isFalse);
+      expect(failedReport.devices, isEmpty);
+      expect(failedReport.securityScore, -1);
+      expect(failedReport.errorMessage, 'permission denied');
     });
 
     test('9. JarvisIntent.fallback routes all 9 superpowers to correct intents', () {

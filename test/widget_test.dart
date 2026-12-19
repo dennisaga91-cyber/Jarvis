@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -11,7 +12,40 @@ import 'package:private_agent/services/settings_service.dart';
 import 'package:private_agent/services/voice_service.dart';
 import 'package:private_agent/services/workflow_service.dart';
 
+final Map<String, String> _secureStorageValues = <String, String>{};
+
+void _installSecureStorageMock() {
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(
+    const MethodChannel('com.privateagent/security'),
+    (MethodCall call) async {
+      final arguments = call.arguments as Map<dynamic, dynamic>? ?? const {};
+      final key = arguments['key']?.toString() ?? '';
+      switch (call.method) {
+        case 'readSecret':
+          return _secureStorageValues[key];
+        case 'writeSecret':
+          _secureStorageValues[key] = arguments['value']?.toString() ?? '';
+          return true;
+        case 'deleteSecret':
+          _secureStorageValues.remove(key);
+          return true;
+        default:
+          throw MissingPluginException(
+            'No secure-storage mock for ${call.method}.',
+          );
+      }
+    },
+  );
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(_installSecureStorageMock);
+  setUp(() async {
+    _secureStorageValues.clear();
+    SharedPreferences.setMockInitialValues({});
+  });
   group('TaskStep parsing', () {
     test('parses a plain JSON object', () {
       final step = TaskStep.tryParse(
@@ -79,6 +113,15 @@ void main() {
 
       await settings.setThemeMode(ThemeMode.dark);
       expect(settings.themeMode, ThemeMode.dark);
+
+      await settings.setApiKey('test-api-key');
+      expect(settings.apiKey, 'test-api-key');
+      final preferences = await SharedPreferences.getInstance();
+      expect(preferences.getString('ai_api_key'), isNull);
+      expect(_secureStorageValues['ai_api_key'], 'test-api-key');
+
+      await settings.setConfirmRiskyActions(false);
+      expect(settings.confirmRiskyActions, isTrue);
     });
 
     test('persists the interaction mode, defaulting to agent', () async {
@@ -184,10 +227,20 @@ void main() {
       await settings.init();
 
       expect(settings.jarvisAlwaysOn, isTrue);
+      expect(settings.provider, 'on_device');
+      expect(settings.localFirstPrivacyMode, isTrue);
       expect(settings.jarvisVoice, 'paul');
       expect(settings.jarvisNeuralVoice, 'en-GB-RyanNeural');
-      expect(settings.useNeuralVoice, isTrue);
+      // The integrated on-device provider defaults to local/offline speech
+      // and therefore must not enable remote Neural Voice by default.
+      expect(settings.provider, 'on_device');
+      expect(settings.useNeuralVoice, isFalse);
       expect(settings.jarvisWorkflowsEnabled, isTrue);
+
+      await settings.setProvider('deepseek');
+      expect(settings.localFirstPrivacyMode, isFalse);
+      await settings.setProvider('on_device');
+      expect(settings.localFirstPrivacyMode, isTrue);
 
       await settings.setJarvisAlwaysOn(false);
       await settings.setJarvisVoice('friday');

@@ -2051,6 +2051,18 @@ Mastering the boundless road.
     if (lower.startsWith('call ') && !lower.contains('screen')) {
       final name = trimmed.substring(5).trim();
       if (name.isNotEmpty) {
+        final approved = await SecurityAlertService.instance.confirmAction(
+          'Place a phone call to $name',
+          force: true,
+        );
+        if (!approved) {
+          const denied = 'I did not place the call because it was not approved on the device.';
+          _lastJarvisSpeech = denied;
+          _phase = JarvisPhase.speaking;
+          notifyListeners();
+          await _voice.speak(denied);
+          return;
+        }
         final ack = 'Locating coordinates to call $name for you, sir. One moment.';
         _phase = JarvisPhase.speaking;
         _lastJarvisSpeech = ack;
@@ -2596,6 +2608,16 @@ Mastering the boundless road.
           _statusMessage = 'MESSAGE DRAFT PREPARED';
           notifyListeners();
           await _voice.speak(reply);
+          final approved = await SecurityAlertService.instance.confirmAction(
+            'Send a message via ${trimmed.toLowerCase().contains('whatsapp') ? 'WhatsApp' : 'SMS'}',
+            force: true,
+          );
+          if (!approved) {
+            const denied = 'The message was not sent because it was not approved on the device.';
+            _lastJarvisSpeech = denied;
+            await _voice.speak(denied);
+            break;
+          }
           await MessageDraftingService.instance.dispatchDraft(
             MessageDraft(
               channel: trimmed.toLowerCase().contains('whatsapp') ? MessageChannel.whatsapp : MessageChannel.sms,
@@ -2845,20 +2867,8 @@ Mastering the boundless road.
       case JarvisIntentType.action:
         final goal = intent.actionGoal ?? trimmed;
 
-        // Foundation: Permission system check before risky actions
-        if (SettingsService.instance.confirmRiskyActions) {
-          final assessment = SecurityAlertService.instance.evaluateActionRisk(goal);
-          if (assessment.requiresConfirmation) {
-            final confirmPrompt = 'Sir, this action involves high-risk operations: ${assessment.reason}. Do you confirm execution?';
-            _lastJarvisSpeech = confirmPrompt;
-            _phase = JarvisPhase.speaking;
-            _statusMessage = 'CONFIRMATION REQUIRED // HIGH RISK';
-            notifyListeners();
-            await _voice.speak(confirmPrompt);
-            await SecurityAlertService.instance.dispatchSecurityAlert('High-risk operation prompted: $goal');
-            return;
-          }
-        }
+        // TaskExecutor performs the real, blocking on-device confirmation.
+        // Do not replace it with a voice-only question that could be ignored.
 
         _currentTaskGoal = goal;
         final ack = intent.spoken.isNotEmpty
