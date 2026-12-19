@@ -42,11 +42,39 @@ import 'package:private_agent/services/todo_service.dart';
 import 'package:private_agent/services/vision_perception_service.dart';
 import 'package:private_agent/services/workflow_service.dart';
 
-${mock}void main() {
-  setUpAll(_installSecureStorageMock);
+${mock}final Map<String, String> _secureStorageValues = <String, String>{};
+
+void _installSecureStorageMock() {
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(
+    const MethodChannel('com.privateagent/security'),
+    (MethodCall call) async {
+      final arguments = call.arguments as Map<dynamic, dynamic>? ?? const {};
+      final key = arguments['key']?.toString() ?? '';
+      switch (call.method) {
+        case 'readSecret':
+          return _secureStorageValues[key];
+        case 'writeSecret':
+          _secureStorageValues[key] = arguments['value']?.toString() ?? '';
+          return true;
+        case 'deleteSecret':
+          _secureStorageValues.remove(key);
+          return true;
+        default:
+          throw MissingPluginException(
+            'No secure-storage mock for ${call.method}.',
+          );
+      }
+    },
+  );
+}
+
+void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(_installSecureStorageMock);
 
   setUp(() async {
+    _secureStorageValues.clear();
     SharedPreferences.setMockInitialValues({});
   });
 
