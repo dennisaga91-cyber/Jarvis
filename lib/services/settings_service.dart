@@ -80,6 +80,27 @@ class SettingsService extends ChangeNotifier {
     } else if (previousProvider == 'nvidia') {
       // Keep the existing endpoint and model, but require manual cost review.
       await setProvider('custom');
+    } else if (previousProvider == 'deepseek' &&
+        (previousBaseUrl == null ||
+            previousBaseUrl == 'https://api.deepseek.com/v1') &&
+        (_prefs?.getString('ai_model') == null ||
+            _prefs?.getString('ai_model') == 'deepseek-chat')) {
+      // Upgrade the old default model/endpoint to the currently priced preset.
+      await _prefs?.setString('ai_base_url', 'https://api.deepseek.com');
+      await _prefs?.setString('ai_model', 'deepseek-flash');
+    } else if (previousProvider == 'openai' &&
+        (previousBaseUrl == null ||
+            previousBaseUrl == 'https://api.openai.com/v1') &&
+        (_prefs?.getString('ai_model') == null ||
+            _prefs?.getString('ai_model') == 'gpt-4o-mini')) {
+      await _prefs?.setString('ai_model', 'gpt-6-luna');
+    } else if (previousProvider == 'gemini' &&
+        (previousBaseUrl == null ||
+            previousBaseUrl ==
+                'https://generativelanguage.googleapis.com/v1beta/openai') &&
+        (_prefs?.getString('ai_model') == null ||
+            _prefs?.getString('ai_model') == 'gemini-2.0-flash')) {
+      await _prefs?.setString('ai_model', 'gemini-3.8-flash');
     }
 
     // Migrate old plaintext values before services read credentials.
