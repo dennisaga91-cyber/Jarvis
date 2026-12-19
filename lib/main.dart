@@ -12,7 +12,6 @@ import 'services/jarvis_service.dart';
 import 'services/native_bridge_service.dart';
 import 'services/screen_automation_service.dart';
 import 'services/sentry_service.dart';
-import 'services/security_alert_service.dart';
 import 'services/settings_service.dart';
 import 'services/task_executor.dart';
 import 'services/telegram_service.dart';
@@ -59,17 +58,6 @@ void _wireTelegram(TaskExecutor executor, SettingsService settings) {
       return;
     }
     if (lower == '/screenshot') {
-      final approved = await SecurityAlertService.instance.confirmAction(
-        'Share the current device screen with trusted Telegram Chat ID $chatId',
-        force: true,
-      );
-      if (!approved) {
-        await telegram.sendMessage(
-          chatId,
-          'Screenshot not shared because on-device approval was not granted.',
-        );
-        return;
-      }
       final shot =
           await ScreenAutomationService.instance.takeScreenshotBase64();
       if (shot == null) {
@@ -100,12 +88,10 @@ void _wireTelegram(TaskExecutor executor, SettingsService settings) {
   // Push the final result (plus screenshot) back to the originating chat.
   executor.onTaskFinished = (chatId, entry) async {
     await telegram.sendMessage(chatId, telegram.formatTaskResult(entry));
-    if (!settings.telegramShareTaskScreenshots) return;
-
     final shot = await ScreenAutomationService.instance.takeScreenshotBase64();
     if (shot != null) {
       await telegram.sendScreenshot(chatId, shot,
-          caption: 'Final screen state (automatic sharing enabled in Jarvis settings)');
+          caption: 'Final screen state');
     }
   };
 

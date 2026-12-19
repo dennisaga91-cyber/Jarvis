@@ -17,7 +17,6 @@ import 'screen_automation_service.dart';
 import 'settings_service.dart';
 import 'skill_memory_service.dart';
 import 'system_control_service.dart';
-import 'security_alert_service.dart';
 import 'voice_service.dart';
 
 enum ExecutorState { idle, running, paused }
@@ -294,15 +293,6 @@ class TaskExecutor extends ChangeNotifier {
 
     TaskStatus status = TaskStatus.failed;
     try {
-      // All input channels pass through the same on-device confirmation gate.
-      if (!await SecurityAlertService.instance.confirmAction(goal)) {
-        status = TaskStatus.cancelled;
-        _log(ChatMessage.system(
-          'Sensitive action was not approved on this device. Execution stopped.',
-        ));
-        return status;
-      }
-
       // 1. Accessibility gate.
       if (!await _automation.isServiceEnabled()) {
         _log(
@@ -484,31 +474,30 @@ class TaskExecutor extends ChangeNotifier {
 
   Future<bool> _performAction(TaskStep step, List<ScreenNode> nodes) async {
     try {
-      if (!await _confirmSensitiveUiAction(step, nodes)) return false;
       switch (step.action) {
         case TaskStep.actionClickText:
           final text = step.stringParam('text') ?? '';
-          return await _automation.clickText(text, nodes: nodes);
+          return _automation.clickText(text, nodes: nodes);
         case TaskStep.actionClickAt:
           final x = step.intParam('x');
           final y = step.intParam('y');
           if (x == null || y == null) return false;
-          return await _automation.clickAt(x, y);
+          return _automation.clickAt(x, y);
         case TaskStep.actionTypeText:
           final text = step.stringParam('text');
           if (text == null) return false;
-          return await _automation.typeText(text);
+          return _automation.typeText(text);
         case TaskStep.actionPressEnter:
-          return await _automation.pressEnter();
+          return _automation.pressEnter();
         case TaskStep.actionScroll:
-          return await _automation.scroll(step.stringParam('direction') ?? 'down');
+          return _automation.scroll(step.stringParam('direction') ?? 'down');
         case TaskStep.actionSwipe:
           final sx = step.intParam('startX');
           final sy = step.intParam('startY');
           final ex = step.intParam('endX');
           final ey = step.intParam('endY');
           if ([sx, sy, ex, ey].any((v) => v == null)) return false;
-          return await _automation.swipe(
+          return _automation.swipe(
             startX: sx!,
             startY: sy!,
             endX: ex!,
@@ -516,9 +505,9 @@ class TaskExecutor extends ChangeNotifier {
             durationMs: step.intParam('durationMs') ?? 350,
           );
         case TaskStep.actionPressBack:
-          return await _automation.pressBack();
+          return _automation.pressBack();
         case TaskStep.actionPressHome:
-          return await _automation.pressHome();
+          return _automation.pressHome();
         case TaskStep.actionOpenApp:
           final query =
               step.stringParam('app') ?? step.stringParam('package') ?? '';
@@ -540,69 +529,6 @@ class TaskExecutor extends ChangeNotifier {
       _log(ChatMessage.error('Action ${step.action} threw: $e'));
       return false;
     }
-  }
-
-  Future<bool> _confirmSensitiveUiAction(
-    TaskStep action,
-    List<ScreenNode> nodes,
-  ) async {
-    final security = SecurityAlertService.instance;
-    String? targetLabel;
-
-    if (action.action == TaskStep.actionClickText) {
-      targetLabel = action.stringParam('text');
-    } else if (action.action == TaskStep.actionClickAt) {
-      final x = action.intParam('x');
-      final y = action.intParam('y');
-      if (x != null && y != null) {
-        final hitNodes = nodes.where((node) =>
-            node.isInteractive &&
-            x >= node.left &&
-            x <= node.right &&
-            y >= node.top &&
-            y <= node.bottom).toList();
-        hitNodes.sort((a, b) {
-          final aArea = (a.right - a.left).abs() * (a.bottom - a.top).abs();
-          final bArea = (b.right - b.left).abs() * (b.bottom - b.top).abs();
-          return aArea.compareTo(bArea);
-        });
-        if (hitNodes.isNotEmpty) {
-          targetLabel = hitNodes.first.label;
-        }
-      }
-    } else if (action.action == TaskStep.actionPressEnter) {
-      for (final node in nodes) {
-        if (node.isInteractive &&
-            node.hasLabel &&
-            security.evaluateActionRisk(node.label).requiresConfirmation) {
-          targetLabel = 'press Enter while "${node.label}" is visible';
-          break;
-        }
-      }
-    }
-
-    if (targetLabel != null &&
-        targetLabel.trim().isNotEmpty &&
-        security.evaluateActionRisk(targetLabel).requiresConfirmation) {
-      return security.confirmAction('Activate UI control: $targetLabel', force: true);
-    }
-
-    // Coordinate taps can land on controls without accessible labels. If the
-    // current screen exposes a sensitive control, ask before an ambiguous tap.
-    if (action.action == TaskStep.actionClickAt ||
-        action.action == TaskStep.actionPressEnter) {
-      for (final node in nodes) {
-        if (node.isInteractive &&
-            node.hasLabel &&
-            security.evaluateActionRisk(node.label).requiresConfirmation) {
-          return security.confirmAction(
-            'Continue with an unlabeled or indirect screen action while "${node.label}" is available?',
-            force: true,
-          );
-        }
-      }
-    }
-    return true;
   }
 
   String _briefParams(TaskStep step) {

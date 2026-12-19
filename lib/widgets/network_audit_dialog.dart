@@ -115,11 +115,7 @@ class _NetworkAuditDialogState extends State<NetworkAuditDialog> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              report == null
-                                  ? 'SCANNING...'
-                                  : (report.isSuccessful
-                                      ? '${report.securityScore} / 100'
-                                      : 'N/A'),
+                              report != null ? '${report.securityScore} / 100' : 'SCANNING...',
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontFamily: 'monospace',
@@ -127,11 +123,9 @@ class _NetworkAuditDialogState extends State<NetworkAuditDialog> {
                                 fontWeight: FontWeight.w900,
                               ),
                             ),
-                            Text(
-                              report?.isSuccessful == false
-                                  ? 'SCAN FAILED — NO SCORE'
-                                  : 'PRELIMINARY PORT EXPOSURE INDICATOR',
-                              style: const TextStyle(
+                            const Text(
+                              'CYBER DEFENSE POSTURE',
+                              style: TextStyle(
                                 color: cyan,
                                 fontFamily: 'monospace',
                                 fontSize: 9,
@@ -144,20 +138,12 @@ class _NetworkAuditDialogState extends State<NetworkAuditDialog> {
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Text(
-                              report != null ? '${report.scanDurationMs} ms' : '--',
+                              report != null ? '${report.pingLatencyMs} ms' : '--',
                               style: const TextStyle(
                                 color: Color(0xFF00E676),
                                 fontFamily: 'monospace',
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const Text(
-                              'SCAN DURATION',
-                              style: TextStyle(
-                                color: Colors.white38,
-                                fontFamily: 'monospace',
-                                fontSize: 9.5,
                               ),
                             ),
                             Text(
@@ -188,9 +174,7 @@ class _NetworkAuditDialogState extends State<NetworkAuditDialog> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: report.vulnerabilities.map((v) {
-                          final isWarn = !report.isSuccessful ||
-                              v.contains('Unencrypted') ||
-                              v.contains('active on');
+                          final isWarn = v.contains('Unencrypted') || v.contains('active on');
                           return Padding(
                             padding: const EdgeInsets.symmetric(vertical: 2),
                             child: Row(
@@ -226,19 +210,7 @@ class _NetworkAuditDialogState extends State<NetworkAuditDialog> {
                         ? const Center(
                             child: CircularProgressIndicator(color: cyan),
                           )
-                        : (!report.isSuccessful
-                            ? Center(
-                                child: Text(
-                                  report.errorMessage ?? 'Network scan failed.',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: Colors.orangeAccent,
-                                    fontFamily: 'monospace',
-                                    fontSize: 11,
-                                  ),
-                                ),
-                              )
-                            : ListView.builder(
+                        : ListView.builder(
                             itemCount: report.devices.length,
                             itemBuilder: (context, idx) {
                               final dev = report.devices[idx];
@@ -312,7 +284,7 @@ class _NetworkAuditDialogState extends State<NetworkAuditDialog> {
                                 ),
                               );
                             },
-                          )),
+                          ),
                   ),
 
                   const SizedBox(height: 10),

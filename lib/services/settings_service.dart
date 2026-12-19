@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Interaction mode of the home screen.
@@ -28,109 +27,14 @@ class SettingsService extends ChangeNotifier {
   static final SettingsService instance = SettingsService._();
 
   SharedPreferences? _prefs;
-  static const MethodChannel _secureStorageChannel = MethodChannel('com.privateagent/security');
-  final Map<String, String> _secureSecrets = <String, String>{};
-  bool _secureStorageReady = true;
-  String? _secureStorageError;
 
   bool get isReady => _prefs != null;
-  bool get secureStorageReady => _prefs != null && _secureStorageReady;
-  String? get secureStorageError => _secureStorageError;
 
   Future<void> init() async {
     _prefs ??= await SharedPreferences.getInstance();
-
-    // Earlier app versions labelled 127.0.0.1 as an Ollama preset even when
-    // no Ollama server was installed. Migrate that broken default to the
-    // built-in on-device runtime introduced in this version.
-    final previousProvider = _prefs?.getString('ai_provider');
-    final previousBaseUrl = _prefs?.getString('ai_base_url');
-    if (previousProvider == null ||
-        (previousProvider == 'ollama' &&
-            (previousBaseUrl == null ||
-                previousBaseUrl == 'http://127.0.0.1:11434/v1'))) {
-      await setProvider('on_device');
-    }
-
-    // Migrate old plaintext values before services read credentials.
-    await _loadSecureSecret('ai_api_key');
-    await _loadSecureSecret('telegram_token');
-    await _loadSecureSecret('smart_home_ha_token');
-
-    final trustedChats = telegramAllowedChats;
-    if (trustedChats.isEmpty) {
-      await _prefs?.remove('telegram_owner_chat');
-    } else {
-      await _prefs?.setString('telegram_owner_chat', trustedChats.first);
-    }
-    if (telegramEnabled && !telegramCanStart) {
-      await _prefs?.setBool('telegram_enabled', false);
-    }
-
+    // Ensure system prompt is enabled so models always receive the agent action grammar
     if (_prefs?.getBool('ai_use_system_prompt') != true) {
       await _prefs?.setBool('ai_use_system_prompt', true);
-    }
-  }
-
-  Future<void> _loadSecureSecret(String key) async {
-    final legacyValue = _prefs?.getString(key);
-    try {
-      var secureValue = await _secureStorageChannel.invokeMethod<String>(
-        'readSecret',
-        <String, Object>{'key': key},
-      );
-      if (secureValue == null && legacyValue != null && legacyValue.isNotEmpty) {
-        final written = await _secureStorageChannel.invokeMethod<bool>(
-          'writeSecret',
-          <String, Object>{'key': key, 'value': legacyValue},
-        );
-        if (written != true) {
-          throw StateError('The encrypted credential could not be written.');
-        }
-        secureValue = legacyValue;
-      }
-      if (legacyValue != null) {
-        await _prefs?.remove(key);
-      }
-      _secureSecrets[key] = secureValue ?? '';
-    } catch (error) {
-      _secureStorageReady = false;
-      final previous = _secureStorageError;
-      _secureStorageError = [
-        if (previous != null && previous.isNotEmpty) previous,
-        '$key: $error',
-      ].join('\n');
-      // Fail closed: never load plaintext credentials into the active cache.
-      _secureSecrets[key] = '';
-      debugPrint('[SettingsService] Secure credential migration failed for $key: $error');
-    }
-  }
-
-  Future<void> _storeSecureSecret(String key, String value) async {
-    try {
-      if (value.trim().isEmpty) {
-        await _secureStorageChannel.invokeMethod<bool>(
-          'deleteSecret',
-          <String, Object>{'key': key},
-        );
-        _secureSecrets[key] = '';
-      } else {
-        final written = await _secureStorageChannel.invokeMethod<bool>(
-          'writeSecret',
-          <String, Object>{'key': key, 'value': value},
-        );
-        if (written != true) {
-          throw StateError('The encrypted credential could not be written.');
-        }
-        _secureSecrets[key] = value;
-      }
-      await _prefs?.remove(key);
-      notifyListeners();
-    } catch (error) {
-      _secureStorageReady = false;
-      _secureStorageError = '$key could not be saved securely: $error';
-      notifyListeners();
-      rethrow;
     }
   }
 
@@ -138,15 +42,9 @@ class SettingsService extends ChangeNotifier {
   // AI provider
   // ------------------------------------------------------------------
 
-  /// AI providers. The on-device option uses the bundled LiteRT-LM runtime
-  /// and does not require Ollama, an API key, or a separately installed app.
+  /// Well-known OpenAI-compatible providers.
   static const Map<String, ({String label, String baseUrl, String model})>
   providers = {
-    'on_device': (
-      label: 'On-device AI (Gemma 4)',
-      baseUrl: '',
-      model: 'gemma-4-E2B-it',
-    ),
     'deepseek': (
       label: 'DeepSeek',
       baseUrl: 'https://api.deepseek.com/v1',
@@ -180,42 +78,30 @@ class SettingsService extends ChangeNotifier {
     'custom': (label: 'Custom (OpenAI-compatible)', baseUrl: '', model: ''),
   };
 
-  String get provider => _prefs?.getString('ai_provider') ?? 'on_device';
+  String get provider => _prefs?.getString('ai_provider') ?? 'deepseek';
   Future<void> setProvider(String value) async {
     await _prefs?.setString('ai_provider', value);
     final preset = providers[value];
-    if (value != 'on_device') {
-      // Selecting a cloud or custom provider must disable the local-only
-      // privacy override, otherwise the AI gateway would omit its API key.
-      await _prefs?.setBool('local_first_privacy_mode', false);
-    }
-    if (value == 'on_device') {
-      await _prefs?.setString('ai_base_url', '');
-      await _prefs?.setString('ai_model', preset?.model ?? 'gemma-4-E2B-it');
-      await _prefs?.setBool('local_first_privacy_mode', true);
-      // The local Android TTS engine is preferred in on-device mode so speech
-      // is not sent to a remote neural-voice service.
-      await _prefs?.setBool('jarvis_use_neural_voice', false);
-    } else if (preset != null && preset.baseUrl.isNotEmpty) {
+    if (preset != null && preset.baseUrl.isNotEmpty) {
       await _prefs?.setString('ai_base_url', preset.baseUrl);
       await _prefs?.setString('ai_model', preset.model);
     }
     notifyListeners();
   }
 
-  String get baseUrl => provider == 'on_device'
-      ? ''
-      : (_prefs?.getString('ai_base_url') ??
-          providers[provider]?.baseUrl ??
-          providers['deepseek']!.baseUrl);
+  String get baseUrl =>
+      _prefs?.getString('ai_base_url') ??
+      providers[provider]?.baseUrl ??
+      providers['deepseek']!.baseUrl;
   Future<void> setBaseUrl(String value) async {
     await _prefs?.setString('ai_base_url', value.trim());
     notifyListeners();
   }
 
-  String get apiKey => _secureSecrets['ai_api_key'] ?? '';
+  String get apiKey => _prefs?.getString('ai_api_key') ?? '';
   Future<void> setApiKey(String value) async {
-    await _storeSecureSecret('ai_api_key', value.trim());
+    await _prefs?.setString('ai_api_key', value.trim());
+    notifyListeners();
   }
 
   String get model =>
@@ -276,55 +162,30 @@ class SettingsService extends ChangeNotifier {
 
   bool get telegramEnabled => _prefs?.getBool('telegram_enabled') ?? false;
   Future<void> setTelegramEnabled(bool value) async {
-    await _prefs?.setBool('telegram_enabled', value && telegramCanStart);
+    await _prefs?.setBool('telegram_enabled', value);
     notifyListeners();
   }
 
-  String get telegramToken => _secureSecrets['telegram_token'] ?? '';
+  String get telegramToken => _prefs?.getString('telegram_token') ?? '';
   Future<void> setTelegramToken(String value) async {
-    await _storeSecureSecret('telegram_token', value.trim());
+    await _prefs?.setString('telegram_token', value.trim());
+    notifyListeners();
   }
 
-  /// Only explicitly configured chat IDs may control the device.
+  /// Chat ids allowed to control the device. Empty = the first chat that
+  /// messages the bot becomes the owner (and is remembered).
   List<String> get telegramAllowedChats =>
       _prefs?.getStringList('telegram_allowed_chats') ?? const [];
-  bool get telegramCanStart =>
-      telegramToken.isNotEmpty && telegramAllowedChats.isNotEmpty;
-
-  /// Automatic screen sharing to the trusted Telegram chat is opt-in only.
-  bool get telegramShareTaskScreenshots =>
-      _prefs?.getBool('telegram_share_task_screenshots') ?? false;
-  Future<void> setTelegramShareTaskScreenshots(bool value) async {
-    await _prefs?.setBool('telegram_share_task_screenshots', value);
-    notifyListeners();
-  }
-
   Future<void> setTelegramAllowedChats(List<String> value) async {
-    final trusted = value.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet().toList();
-    await _prefs?.setStringList('telegram_allowed_chats', trusted);
-    if (trusted.isEmpty) {
-      await _prefs?.remove('telegram_owner_chat');
-    } else {
-      await _prefs?.setString('telegram_owner_chat', trusted.first);
-    }
-    if (telegramEnabled && !telegramCanStart) {
-      await _prefs?.setBool('telegram_enabled', false);
-    }
+    await _prefs?.setStringList('telegram_allowed_chats', value);
     notifyListeners();
   }
 
-  /// Sentry notifications may only target the first explicitly trusted Chat ID.
   String get telegramOwnerChatId =>
-      telegramAllowedChats.isEmpty ? '' : telegramAllowedChats.first;
-
+      _prefs?.getString('telegram_owner_chat') ?? '';
   Future<void> setTelegramOwnerChatId(String value) async {
-    final id = value.trim();
-    if (id.isEmpty) {
-      await setTelegramAllowedChats(<String>[]);
-    } else if (telegramAllowedChats.contains(id)) {
-      await _prefs?.setString('telegram_owner_chat', id);
-      notifyListeners();
-    }
+    await _prefs?.setString('telegram_owner_chat', value.trim());
+    notifyListeners();
   }
 
   int get telegramUpdateOffset => _prefs?.getInt('telegram_offset') ?? 0;
@@ -414,12 +275,11 @@ class SettingsService extends ChangeNotifier {
   /// Local-First Privacy Mode: forces on-device processing via local Ollama
   /// (127.0.0.1:11434) and offline voice synthesis, zero cloud data leakage.
   bool get localFirstPrivacyMode =>
-      provider == 'on_device' ||
-      (_prefs?.getBool('local_first_privacy_mode') ?? false);
+      _prefs?.getBool('local_first_privacy_mode') ?? false;
   Future<void> setLocalFirstPrivacyMode(bool value) async {
     await _prefs?.setBool('local_first_privacy_mode', value);
     if (value) {
-      await setProvider('on_device');
+      await setProvider('ollama');
       await setUseNeuralVoice(false);
     }
     notifyListeners();
@@ -427,10 +287,10 @@ class SettingsService extends ChangeNotifier {
 
   /// Permission system: prompts for explicit confirmation before high-risk operations
   /// (e.g. sending messages, placing calls, deleting data, purchases).
-  // High-impact actions always require an on-device confirmation.
-  bool get confirmRiskyActions => true;
+  bool get confirmRiskyActions =>
+      _prefs?.getBool('confirm_risky_actions') ?? true;
   Future<void> setConfirmRiskyActions(bool value) async {
-    await _prefs?.setBool('confirm_risky_actions', true);
+    await _prefs?.setBool('confirm_risky_actions', value);
     notifyListeners();
   }
 
@@ -474,9 +334,11 @@ class SettingsService extends ChangeNotifier {
   }
 
   /// Home Assistant Long-Lived Access Token
-  String get homeAssistantToken => _secureSecrets['smart_home_ha_token'] ?? '';
+  String get homeAssistantToken =>
+      _prefs?.getString('smart_home_ha_token') ?? '';
   Future<void> setHomeAssistantToken(String value) async {
-    await _storeSecureSecret('smart_home_ha_token', value.trim());
+    await _prefs?.setString('smart_home_ha_token', value.trim());
+    notifyListeners();
   }
 
   /// Whether Smart Home integration is enabled

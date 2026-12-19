@@ -2,7 +2,7 @@ name: Jarvis Android APK
 
 on:
   push:
-    branches: [master, main]
+    branches: [master, main, "fix/**", "ci/**"]
   pull_request:
     branches: [master, main]
   workflow_dispatch:
@@ -11,9 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  # Push and PR runs use separate groups. A feature-branch push must not
-  # cancel its own pull_request validation run.
-  group: jarvis-android-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Push and pull_request events for the same branch share one runner.
+  group: jarvis-android-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -53,9 +52,7 @@ jobs:
       - name: Run Flutter static analysis
         id: analyze
         continue-on-error: true
-        # Flutter 3.50 marks Material/Cupertino library imports as info-level
-        # deprecated during the migration. Keep warnings and errors fatal.
-        run: flutter analyze --no-pub --no-fatal-infos
+        run: flutter analyze --no-pub
 
       - name: Run automated tests
         id: tests

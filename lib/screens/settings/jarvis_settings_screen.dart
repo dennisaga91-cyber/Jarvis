@@ -811,7 +811,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              'When armed, Jarvis monitors motion. Each activation requires on-device confirmation. On detected movement it can capture a front-camera photo and send it to the first explicitly trusted Telegram Chat ID. Disarm it here when it is no longer needed.',
+              'Armed watchdog detects unauthorized handling, speaks an imposing security warning, captures a silent front-camera snapshot, and immediately transmits the photo to your paired Telegram terminal.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
                 height: 1.4,
@@ -1738,14 +1738,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
               ),
               style: const TextStyle(fontSize: 13),
               onChanged: (val) async {
-                try {
-                  await _settings.setHomeAssistantToken(val);
-                } catch (error) {
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Secure save failed: $error')),
-                  );
-                }
+                await _settings.setHomeAssistantToken(val);
               },
             ),
             const SizedBox(height: 10),
@@ -2261,8 +2254,11 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
                 'Asks for explicit confirmation before sending messages, making calls, or executing high-impact device actions',
                 style: TextStyle(fontSize: 12),
               ),
-              value: true,
-              onChanged: null,
+              value: _settings.confirmRiskyActions,
+              onChanged: (val) async {
+                await _settings.setConfirmRiskyActions(val);
+                setState(() {});
+              },
             ),
             const Divider(height: 20),
             ListTile(

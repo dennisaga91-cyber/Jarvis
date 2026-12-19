@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -151,16 +150,6 @@ class VoiceService {
             }
           } catch (_) {}
           break;
-      }
-
-      // Respect the Android system language for local speech synthesis.
-      // In local-first mode this keeps German replies offline instead of
-      // sending text to the remote Edge-TTS neural voice service.
-      final deviceLocale = Platform.localeName.toLowerCase().replaceAll('_', '-');
-      if (deviceLocale.startsWith('de')) {
-        await _tts.setLanguage('de-DE');
-        await _tts.setPitch(0.86);
-        await _tts.setSpeechRate(0.48);
       }
 
       await _tts.awaitSpeakCompletion(true);

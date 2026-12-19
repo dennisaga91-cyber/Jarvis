@@ -29,7 +29,7 @@
 
 ## Built-in on-device AI (Android)
 
-Jarvis includes an optional, app-managed local language model using Google's LiteRT-LM Android runtime. On the first run, open **Settings → AI Intelligence Engine → On-device AI (Gemma 4)** and choose **Download and install Gemma 4**. The model is downloaded separately from the APK into the app's private storage and verified with SHA-256 before activation. Allow approximately 2.48 GB for the model download and at least 2.75 GB free storage.
+Jarvis includes an optional, app-managed local language model using Google's LiteRT-LM Android runtime. On the first run, open **Settings → AI Intelligence Engine → On-device AI (Gemma 4)** and choose **Download and install Gemma 4**. The model is downloaded separately from the APK into the app's private storage and verified with SHA-256 before activation. Allow approximately 2.48 GB (2.31 GiB) for the model download and at least 3.25 GB (about 3.0 GiB) free storage.
 
 Once installed, text inference runs locally without an Ollama server, a separate Ollama app, an API key, or an active internet connection. Other features that use live web services still require internet. Speech recognition depends on the Android recognition service and its installed language packs; Jarvis asks Android to prefer offline recognition when available.
 

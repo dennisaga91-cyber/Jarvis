@@ -47,20 +47,11 @@
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 
     <application
-        android:label="${appLabel}"
+        android:label="JARVIS"
         android:name="${applicationName}"
         android:usesCleartextTraffic="true"
-        android:fullBackupContent="@xml/backup_rules"
-        android:dataExtractionRules="@xml/data_extraction_rules"
         android:requestLegacyExternalStorage="true"
         android:icon="@mipmap/ic_launcher">
-        <!-- Optional native libraries used by LiteRT-LM GPU acceleration. -->
-        <uses-native-library
-            android:name="libvndksupport.so"
-            android:required="false" />
-        <uses-native-library
-            android:name="libOpenCL.so"
-            android:required="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -1,7 +1,4 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
-
-import '../app.dart';
 import 'settings_service.dart';
 import 'telegram_service.dart';
 
@@ -31,53 +28,24 @@ class SecurityAlertService extends ChangeNotifier {
   SecurityAlertService._();
   static final SecurityAlertService instance = SecurityAlertService._();
 
-  /// Shows an on-device confirmation dialog. If the app is not in the foreground,
-  /// the operation fails closed instead of silently running in the background.
-  Future<bool> confirmAction(String description, {bool force = false}) async {
-    final assessment = evaluateActionRisk(description);
-    if (!force && !assessment.requiresConfirmation) return true;
-
-    final context = PrivateAgentApp.navigatorKey.currentContext;
-    if (context == null) return false;
-
-    final approved = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Bestätigung erforderlich'),
-        content: Text(
-          'Jarvis möchte eine sensible Aktion ausführen:\n\n'
-          '$description\n\n'
-          '${assessment.reason}\n\n'
-          'Soll diese Aktion jetzt ausgeführt werden?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Abbrechen'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Ausführen'),
-          ),
-        ],
-      ),
-    );
-    return approved == true;
-  }
-
   /// Evaluates risk for an action before executing on the device.
   SecurityAssessment evaluateActionRisk(String actionGoal) {
     final lower = actionGoal.toLowerCase();
-    final highRisk = RegExp(
-      r'\b(send(?:ing)?|share|publish|post|delete|remove|uninstall|factory reset|reset device|transfer|pay|purchase|buy|checkout|call|submit|place order|upload)\b',
-      caseSensitive: false,
-    ).hasMatch(lower);
 
-    if (highRisk) {
+    // High risk: sending messages, phone calls, purchases, deletions, money transfers
+    if (lower.contains('send money') ||
+        lower.contains('transfer') ||
+        lower.contains('buy') ||
+        lower.contains('purchase') ||
+        lower.contains('delete') ||
+        lower.contains('uninstall') ||
+        lower.contains('factory reset') ||
+        lower.contains('send message') ||
+        lower.contains('send text') ||
+        lower.contains('call ')) {
       return SecurityAssessment(
         riskLevel: RiskLevel.high,
-        reason: 'Sensitive operation: sends data, changes external content, makes calls, or affects money or device data.',
+        reason: 'Sensitive operation: modifies external data, sends messages, or initiates calls.',
         requiresConfirmation: true,
       );
     }

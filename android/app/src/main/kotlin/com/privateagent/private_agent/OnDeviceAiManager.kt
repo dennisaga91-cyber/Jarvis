@@ -134,8 +134,8 @@ class OnDeviceAiManager(context: Context) :
                 val freeBytes = StatFs(appContext.filesDir.absolutePath).availableBytes
                 if (freeBytes < REQUIRED_FREE_BYTES) {
                     throw IllegalStateException(
-                        "Not enough free storage. Gemma 4 E2B needs about 2.48 GB; " +
-                            "keep at least 2.75 GB free before downloading."
+                        "Not enough free storage. Gemma 4 E2B needs about 2.48 GB (2.31 GiB); " +
+                            "keep at least 3.25 GB (about 3.0 GiB) free before downloading."
                     )
                 }
 

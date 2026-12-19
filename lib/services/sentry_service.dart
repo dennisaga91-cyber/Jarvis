@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import 'personality_service.dart';
-import 'security_alert_service.dart';
 import 'settings_service.dart';
 import 'telegram_service.dart';
 import 'voice_service.dart';
@@ -42,12 +41,6 @@ class SentryService extends ChangeNotifier {
   }
 
   Future<bool> armSentry() async {
-    final approved = await SecurityAlertService.instance.confirmAction(
-      'Activate Sentry Mode: monitor movement, capture a front-camera photo if movement is detected, and send it to the first trusted Telegram Chat ID when configured.',
-      force: true,
-    );
-    if (!approved) return false;
-
     try {
       final success = await _channel.invokeMethod<bool>('startSentryMode') ?? false;
       _isArmed = success;

@@ -747,7 +747,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Download: about 2.5 GiB · Keep at least 3.0 GiB free for download and setup. '
+            'Download: about 2.48 GB (2.31 GiB) · Keep at least 3.25 GB (about 3.0 GiB) free. '
             'Model replies run locally after installation; live web tools still need internet. '
             'No API key or separate Ollama app is needed.',
             style: TextStyle(fontSize: 11.5, color: Colors.amber),
