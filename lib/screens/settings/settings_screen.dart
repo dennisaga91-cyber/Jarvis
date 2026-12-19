@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/ai_service.dart';
 import '../../services/personality_service.dart';
@@ -562,8 +563,126 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Future<void> _togglePaidUsage(
+    bool enabled,
+    AiProviderBillingInfo billing,
+  ) async {
+    if (!enabled) {
+      await _settings.setPaidUsageAuthorized(false);
+      if (mounted) setState(() {});
+      return;
+    }
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Kostenpflichtige KI-Nutzung freigeben?'),
+        content: Text(
+          'Du erlaubst JARVIS, Anfragen an diesen Anbieter kostenpflichtig zu senden.\\n\\n'
+          'Abo: ${billing.subscription}\\n\\n'
+          'Usage: ${billing.usage}\\n\\n'
+          'Die Kosten werden direkt vom Anbieter abgerechnet. JARVIS kann das externe Anbieter-Konto nicht selbst begrenzen.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Abbrechen'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Kostenpflichtige Nutzung erlauben'),
+          ),
+        ],
+      ),
+    );
+    if (accepted == true) {
+      await _settings.setPaidUsageAuthorized(true);
+    }
+    if (mounted) setState(() {});
+  }
+
+  Widget _providerBillingCard(AiProviderBillingInfo billing) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 14),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.25),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Kosten & Kontingent', style: TextStyle(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          _billingLine('Abo', billing.subscription),
+          const SizedBox(height: 6),
+          _billingLine('Usage', billing.usage),
+          if (billing.quota.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            _billingLine('Kontingent', billing.quota),
+          ],
+          if (billing.privacy.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            _billingLine('Datenschutz', billing.privacy),
+          ],
+          if (billing.pricingUrl.isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => launchUrl(
+                  Uri.parse(billing.pricingUrl),
+                  mode: LaunchMode.externalApplication,
+                ),
+                icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                label: const Text('Offizielle Preise & Limits öffnen'),
+              ),
+            ),
+          if (billing.requiresPaidConsent) ...[
+            const Divider(height: 18),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Kostenpflichtige API-Anfragen erlauben',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+              subtitle: Text(
+                _settings.paidUsageAuthorized
+                    ? 'Für diesen Anbieter ausdrücklich freigegeben.'
+                    : 'Gesperrt. Erst nach deiner ausdrücklichen Bestätigung können kostenpflichtige Anfragen gesendet werden.',
+                style: const TextStyle(fontSize: 11.5),
+              ),
+              value: _settings.paidUsageAuthorized,
+              onChanged: (value) => _togglePaidUsage(value, billing),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _billingLine(String title, String value) {
+    return RichText(
+      text: TextSpan(
+        style: TextStyle(
+          fontSize: 11.5,
+          height: 1.35,
+          color: Theme.of(context).colorScheme.onSurface,
+        ),
+        children: [
+          TextSpan(text: '$title: ', style: const TextStyle(fontWeight: FontWeight.w800)),
+          TextSpan(text: value),
+        ],
+      ),
+    );
+  }
+
   Widget _aiProviderCard() {
-    final localProvider = _settings.provider == 'on_device';
+    final localProvider = _settings.provider == 'on_device' ||
+        _settings.provider == 'ollama';
+    final billing = SettingsService.providerBilling[_settings.provider];
     return GlassCard(
       borderRadius: 22,
       padding: const EdgeInsets.all(18),
@@ -579,15 +698,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final entry in SettingsService.providers.entries)
-                GlassPill(
-                  label: entry.value.label,
-                  isSelected: _settings.provider == entry.key,
-                  onTap: () => _settings.setProvider(entry.key),
+              for (final key in SettingsService.providerDisplayOrder)
+                if (SettingsService.providers.containsKey(key))
+                  GlassPill(
+                  label: SettingsService.providers[key]!.label,
+                  isSelected: _settings.provider == key,
+                  onTap: () async {
+                    await _settings.setProvider(key);
+                    if (mounted) setState(() {});
+                  },
                 ),
             ],
           ),
+          if (billing != null) _providerBillingCard(billing),
           if (!localProvider) ...[
+
             const SizedBox(height: 18),
             GlassTextField(
               controller: _baseUrlController,
@@ -621,7 +746,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             GlassTextField(
               controller: _modelController,
               labelText: 'Model',
-              hintText: 'deepseek-chat',
+              hintText: 'Model-ID des gewählten Anbieters',
               prefixIcon: const Icon(Icons.psychology_outlined, size: 20),
             ),
             const SizedBox(height: 16),
