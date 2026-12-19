@@ -522,7 +522,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Jarvis has disabled API, Telegram and Smart Home credentials because Android Keystore storage could not be verified. Do not enter credentials until this warning is resolved.\\n\\n${_settings.secureStorageError}',
+              'Jarvis has disabled API, Telegram and Smart Home credentials because Android Keystore storage could not be verified. Do not enter credentials until this warning is resolved.\n\n${_settings.secureStorageError}',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.onErrorContainer,
                   ),
@@ -579,9 +579,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Kostenpflichtige KI-Nutzung freigeben?'),
         content: Text(
-          'Du erlaubst JARVIS, Anfragen an diesen Anbieter kostenpflichtig zu senden.\\n\\n'
-          'Abo: ${billing.subscription}\\n\\n'
-          'Usage: ${billing.usage}\\n\\n'
+          'Du erlaubst JARVIS, Anfragen an diesen Anbieter kostenpflichtig zu senden.\n\n'
+          'Abo: ${billing.subscription}\n\n'
+          'Usage: ${billing.usage}\n\n'
           'Die Kosten werden direkt vom Anbieter abgerechnet. JARVIS kann das externe Anbieter-Konto nicht selbst begrenzen.',
         ),
         actions: [
@@ -718,8 +718,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _aiProviderCard() {
-    final localProvider = _settings.provider == 'on_device' ||
-        _settings.provider == 'ollama';
+    final localProvider = _settings.provider == 'on_device';
     final billing = SettingsService.providerBilling[_settings.provider];
     return GlassCard(
       borderRadius: 22,
@@ -743,6 +742,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   isSelected: _settings.provider == key,
                   onTap: () async {
                     await _settings.setProvider(key);
+                    _lastSyncedProvider = _settings.provider;
+                    _baseUrlController.text = _settings.baseUrl;
+                    _modelController.text = _settings.model;
                     if (mounted) setState(() {});
                   },
                 ),
