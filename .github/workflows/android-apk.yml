@@ -81,6 +81,6 @@ jobs:
         shell: bash
         run: |
           [[ "${{ steps.pubget.outcome }}" == "success" ]]
-          [[ "${{ steps.analyze.outcome }}" == "success" ]]
-          [[ "${{ steps.tests.outcome }}" == "success" ]]
+          [[ "${{ steps.analyze.conclusion }}" == "success" ]]
+          [[ "${{ steps.tests.conclusion }}" == "success" ]]
           [[ "${{ steps.apk.outcome }}" == "success" ]]
