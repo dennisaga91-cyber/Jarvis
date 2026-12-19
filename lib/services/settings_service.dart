@@ -27,6 +27,8 @@ class AiProviderBillingInfo {
   final String privacy;
   final String pricingUrl;
   final bool requiresPaidConsent;
+  final bool canAuthorizePaidUsage;
+  final bool requiresFreeTierConfirmation;
 
   const AiProviderBillingInfo({
     required this.subscription,
@@ -35,6 +37,8 @@ class AiProviderBillingInfo {
     this.privacy = '',
     this.pricingUrl = '',
     this.requiresPaidConsent = false,
+    this.canAuthorizePaidUsage = true,
+    this.requiresFreeTierConfirmation = false,
   });
 }
 
@@ -222,6 +226,7 @@ class SettingsService extends ChangeNotifier {
 
   /// Prices and limits checked against official provider pages on 19.12.2026.
   /// API use is separate from consumer subscriptions such as ChatGPT Plus.
+  static const String providerPricingCheckedAt = '19.12.2026';
   static const Map<String, AiProviderBillingInfo> providerBilling = {
     'on_device': AiProviderBillingInfo(
       subscription: 'Kein Abo.',
@@ -233,8 +238,9 @@ class SettingsService extends ChangeNotifier {
       subscription: 'Kein Monatsabo im Free-Tier.',
       usage: '0 USD pro Token im Free-Tier.',
       quota: 'GPT-OSS 120B: Basislimit 10 Anfragen/Minute, 100/Tag, 8.000 Token/Minute und 200.000 Token/Tag. Kontolimits können abweichen.',
-      privacy: 'Cloud-Anbieter: Prompts verlassen das Gerät. Das Konto muss im Free-Tier bleiben; bei einem externen Tarifwechsel kann sich die Abrechnung ändern.',
+      privacy: 'Cloud-Anbieter: Prompts verlassen das Gerät. Dieses API-Konto muss im Groq-Free-Tarif bleiben. Bei einem Tarifwechsel außerhalb von JARVIS können Gebühren anfallen; JARVIS kann den externen Kontostatus nicht prüfen.',
       pricingUrl: 'https://console.groq.com/docs/rate-limits',
+      requiresFreeTierConfirmation: true,
     ),
     'openrouter_free': AiProviderBillingInfo(
       subscription: 'Free-Plan: 0 USD; kein Guthabenkauf für :free-Modelle erforderlich.',
@@ -247,8 +253,9 @@ class SettingsService extends ChangeNotifier {
       subscription: 'Free-Tier: 0 USD; kein API-Monatsabo.',
       usage: 'Gemini 3.8 Flash: 0 USD Input und 0 USD Output im Free-Tier.',
       quota: 'Modell-, Konto- und regionsabhängige Limits; das genaue Kontingent zeigt Google AI Studio. Bei erreichtem Free-Limit nicht automatisch auf Paid hochstufen.',
-      privacy: 'Wichtig: Google kann Inhalte im Free-Tier zur Produktverbesserung verwenden. Keine sensiblen Daten senden.',
+      privacy: 'Wichtig: Das Google-Cloud-Projekt darf nicht auf einen abrechenbaren Tarif umgestellt sein. JARVIS kann die externe Billing-Konfiguration nicht prüfen. Google kann Inhalte im Free-Tier zur Produktverbesserung verwenden; keine sensiblen Daten senden.',
       pricingUrl: 'https://ai.google.dev/gemini-api/docs/pricing',
+      requiresFreeTierConfirmation: true,
     ),
     'deepseek': AiProviderBillingInfo(
       subscription: 'Kein verpflichtendes Monatsabo; API wird nach Verbrauch abgerechnet.',
@@ -292,8 +299,9 @@ class SettingsService extends ChangeNotifier {
       subscription: 'Vom gewählten Drittanbieter abhängig; vor Nutzung selbst prüfen.',
       usage: 'Nicht verifiziert. Preis pro Input-/Output-Token, Bilder, Audio und Tools vor dem Speichern beim Anbieter prüfen. Kostenpflichtige Anfragen bleiben gesperrt, bis du sie ausdrücklich freigibst.',
       quota: 'Unbekannt; hängt vom konfigurierten Endpunkt ab.',
-      privacy: 'Daten werden an die von dir eingetragene URL übertragen.',
+      privacy: 'Daten werden an die von dir eingetragene URL übertragen. Preis und Abrechnungsmodell sind unbekannt.',
       requiresPaidConsent: true,
+      canAuthorizePaidUsage: false,
     ),
   };
 
@@ -323,6 +331,10 @@ class SettingsService extends ChangeNotifier {
       _prefs?.getString('ai_paid_usage_authorized_provider') == provider;
 
   Future<void> setPaidUsageAuthorized(bool value) async {
+    final billing = providerBilling[provider];
+    if (value && billing?.canAuthorizePaidUsage != true) {
+      throw StateError('Paid usage is disabled until verifiable provider pricing is configured.');
+    }
     if (value) {
       await _prefs?.setString('ai_paid_usage_authorized_provider', provider);
     } else {
@@ -331,14 +343,31 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool get freeTierConfirmed =>
+      _prefs?.getString('ai_free_tier_confirmed_provider') == provider;
+
+  Future<void> setFreeTierConfirmed(bool value) async {
+    if (value) {
+      await _prefs?.setString('ai_free_tier_confirmed_provider', provider);
+    } else {
+      await _prefs?.remove('ai_free_tier_confirmed_provider');
+    }
+    notifyListeners();
+  }
+
+  /// Only local Ollama and a custom endpoint may be edited manually.
+  /// Pre-priced provider presets stay pinned to the model/URL shown in the cost card.
+  bool get providerEndpointEditable => provider == 'ollama' || provider == 'custom';
+
   Future<void> setProvider(String value) async {
     if (!providers.containsKey(value)) {
       throw ArgumentError.value(value, 'value', 'Unknown AI provider');
     }
     final previous = _prefs?.getString('ai_provider');
     if (previous != value) {
-      // Consent is bound to the exact provider; changing provider revokes it.
+      // Consent/acknowledgement is bound to the exact provider.
       await _prefs?.remove('ai_paid_usage_authorized_provider');
+      await _prefs?.remove('ai_free_tier_confirmed_provider');
     }
     await _prefs?.setString('ai_provider', value);
     final preset = providers[value];
@@ -367,6 +396,9 @@ class SettingsService extends ChangeNotifier {
           providers[provider]?.baseUrl ??
           providers['deepseek']!.baseUrl);
   Future<void> setBaseUrl(String value) async {
+    if (!providerEndpointEditable) {
+      throw StateError('The endpoint is fixed for this priced provider preset.');
+    }
     await _prefs?.setString('ai_base_url', value.trim());
     notifyListeners();
   }
@@ -381,6 +413,9 @@ class SettingsService extends ChangeNotifier {
       providers[provider]?.model ??
       'deepseek-flash';
   Future<void> setModel(String value) async {
+    if (!providerEndpointEditable) {
+      throw StateError('The model is fixed for this priced provider preset.');
+    }
     await _prefs?.setString('ai_model', value.trim());
     notifyListeners();
   }
