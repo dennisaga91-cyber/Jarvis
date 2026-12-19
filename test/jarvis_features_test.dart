@@ -1075,6 +1075,27 @@ void main() {
     });
   });
 
+  group('Provider-specific encrypted API keys', () {
+    test('Keeps each cloud provider API key separate when switching providers', () async {
+      final settings = SettingsService.instance;
+      await settings.init();
+
+      await settings.setProvider('openai');
+      await settings.setApiKey('test-openai-key');
+      expect(settings.apiKey, 'test-openai-key');
+
+      await settings.setProvider('deepseek');
+      expect(settings.apiKey, isEmpty);
+      await settings.setApiKey('test-deepseek-key');
+      expect(settings.apiKey, 'test-deepseek-key');
+
+      await settings.setProvider('openai');
+      expect(settings.apiKey, 'test-openai-key');
+
+      await settings.setProvider('on_device');
+    });
+  });
+
   group('AI provider pricing and spend protection', () {
     test('Blocks paid requests until explicit provider-specific consent', () async {
       final settings = SettingsService.instance;
