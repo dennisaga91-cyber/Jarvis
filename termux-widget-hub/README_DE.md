@@ -8,7 +8,7 @@ Ein deutscher, modularer Start-Hub für Termux:Widget auf Android. Er bündelt L
 - Debian
 - Ubuntu
 - GitHub Copilot CLI
-- JARVIS Dev – Copilot mit gesperrten Shell- und Schreibwerkzeugen
+- JARVIS Dev – Copilot mit eigener D-Bus-/GNOME-Keyring-Sitzung und gesperrten Shell- und Schreibwerkzeugen
 - Blender – ruft einen vorhandenen Benutzerstarter auf
 - Soulmonsters Studio – ruft einen vorhandenen Benutzerstarter auf
 - DSA Dashboard Hub – findet und öffnet die lokale HTML-App
@@ -27,6 +27,8 @@ curl -fsSL "https://raw.githubusercontent.com/dennisaga91-cyber/Jarvis/feature/t
 ```
 
 Der Bootstrap lädt den Branch über die GitHub-API herunter und startet den Termux-Installer. Er benötigt `curl` und `tar`, die in einer üblichen Termux-Installation vorhanden sind.
+
+Die Copilot-Starter starten eine frische D-Bus-Sitzung und rufen den auf dem Gerät angelegten GNOME-Keyring-Entsperrer `~/.local/bin/unlock-keyring` auf. Das Schlüsselbund-Passwort wird pro neu gestarteter Copilot-Sitzung verdeckt abgefragt. Ist der Entsperrer nicht vorhanden, wird Copilot nicht mit einer Klartext-Fallback-Option gestartet.
 
 ## Bestehende Starter bleiben erhalten
 
