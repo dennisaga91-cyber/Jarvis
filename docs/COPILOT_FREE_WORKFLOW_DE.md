@@ -1,89 +1,163 @@
-# Copilot Free im JARVIS-Projekt verwenden
+# Copilot Free im JARVIS-Projekt – Android-first-Arbeitsablauf
 
-**Empfohlener Einsatz:** Copilot CLI lokal auf dem Windows-PC als gelegentlicher Zweitprüfer. Kein automatischer Copilot-Lauf bei jedem Commit und keine direkte MCP-Brücke zwischen diesem Chat und Copilot.
+**Stand: 20.12.2026**
 
-## Warum diese Variante?
+**Verbindliche Geräteannahme:** Für die Entwicklung steht aktuell kein Windows-PC oder anderer Desktop-PC zur Verfügung. Das Hauptgerät ist das Samsung Galaxy S25. Das Lenovo IdeaTab 11 ist ein ergänzendes Android-Gerät; dort ist derzeit keine Linux-Distribution eingerichtet.
 
-Copilot CLI ist mit allen Copilot-Tarifen verfügbar und kann lokal im Projektordner arbeiten. Es unterstützt interaktive Sitzungen und einen programmatischen Modus. Für JARVIS genügt zunächst eine manuelle, lesende Zweitprüfung. Dadurch entstehen keine zusätzlichen Branches oder Abstimmungsschleifen, solange kein konkreter Befund vorliegt.
+## 1. Geräte- und Aufgabenverteilung
 
-## Free-Kontingent und Kosten
+| Gerät / Dienst | Aufgabe |
+|---|---|
+| Samsung Galaxy S25 | Hauptarbeitsgerät, Termux, vorhandene Debian-/Ubuntu-Umgebung, lokale Prüfungen und Geräte-Tests |
+| GitHub im mobilen Browser | Repository, Dateien, Branches, Pull Requests, Actions und Copilot-Weboberfläche |
+| GitHub Actions | Reproduzierbare Flutter-Analyse, Tests und Android-APK-Builds in der Cloud |
+| Lenovo IdeaTab 11 | Lesen, Dokumentation, GitHub-Weboberfläche und spätere Tests auf dem Tablet |
+| Linux auf dem Lenovo | Noch nicht voraussetzen oder vorsorglich installieren; nur bei einer konkreten Aufgabe nachholen |
 
-- Copilot Free kostet 0 USD pro Monat.
-- Enthalten sind bis zu 2.000 Codevervollständigungen pro Monat.
-- Chat und CLI verbrauchen zusätzlich das monatliche GitHub-AI-Credit-Kontingent. GitHub veröffentlicht auf der Tarifübersicht keine feste Free-Credit-Anzahl.
-- Ein GitHub AI Credit entspricht 0,01 USD bei nutzungsbasierter Abrechnung. Die Kosten einer Interaktion hängen vom Modell und der Zahl der verarbeiteten Tokens ab.
-- **Keine Zusatzkosten zulassen:** In den GitHub-Billing-/Budgets-Einstellungen das zusätzliche Copilot-Nutzungsbudget auf 0 USD belassen. Wenn das enthaltene Free-Kontingent erschöpft ist, auf den nächsten Monatszyklus warten, statt Zusatznutzung zu aktivieren.
-- Keine Modellwahl erzwingen: Free verwendet automatische Modellauswahl.
-- Vor der ersten Nutzung die tatsächlich angezeigte Free-Verfügbarkeit im eigenen GitHub-Konto prüfen.
+Der Desktop-Modus im Android-Browser kann die GitHub-Weboberfläche komfortabler darstellen. Er macht Android aber nicht zu einem Windows-PC und stellt keine lokale Build-Umgebung bereit.
 
-Offizielle Tarif- und Abrechnungsinformationen:
-- https://docs.github.com/en/copilot/get-started/plans
-- https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing
+## 2. Zwei mögliche Copilot-Zugänge
 
-## Installation auf Windows
+### A. Copilot im Browser – ohne lokale Installation
 
-In PowerShell:
+Auf dem S25 (oder später dem Lenovo) im Browser `https://github.com/copilot` öffnen und mit dem GitHub-Konto anmelden. Im Browsermenü kann bei Bedarf „Desktopwebsite“ aktiviert werden.
 
-```powershell
-winget install GitHub.Copilot
+Das eignet sich für Fragen zum Code, Erklärungen und verfügbare Cloud-Funktionen. Der Copilot-Webzugang kann nicht direkt auf Dateien im privaten Termux-Dateisystem zugreifen. Copilot Free hat nur eingeschränkten Agent-Zugriff.
+
+### B. Copilot CLI im S25 – bevorzugter lokaler Zweitprüfer
+
+**Wichtig:** Copilot CLI führt Linux-ARM64-Builds, Android/Termux selbst ist aber kein offiziell aufgeführtes Zielbetriebssystem. Die native Termux-Umgebung verwendet Android/Bionic statt der üblichen glibc-Laufzeit. Für aktuelle Copilot-CLI-Versionen gibt es dokumentierte Probleme mit nativer Termux-Ausführung.
+
+Daher nicht blind im normalen Termux-Shell installieren. Zuerst eine bereits vorhandene Debian- oder Ubuntu-Distribution über `proot-distro` verwenden. Die Linux-ARM64-Version läuft dort nur, wenn die Laufzeitbedingungen erfüllt sind; Android/PRoot bleibt eine nicht offiziell zertifizierte Kombination.
+
+#### Schritt 1 – vorhandene Linux-Distribution auf dem S25 prüfen
+
+Im normalen Termux-Terminal:
+
+```bash
+proot-distro list
 ```
 
-Danach ein neues PowerShell-Fenster öffnen und prüfen:
+Danach genau eine bereits installierte Distribution öffnen, zum Beispiel:
 
-```powershell
+```bash
+proot-distro login debian
+```
+
+oder, falls stattdessen Ubuntu verwendet werden soll:
+
+```bash
+proot-distro login ubuntu
+```
+
+Nicht beide Umgebungen parallel installieren oder neu aufsetzen. In der geöffneten Linux-Shell prüfen:
+
+```bash
+cat /etc/os-release
+uname -m
+getconf GNU_LIBC_VERSION
+openssl version
+command -v curl git tar
+```
+
+Erwartet werden eine ARM64-Architektur (`aarch64`), eine glibc-Laufzeit und OpenSSL 3. Wenn die Ausgaben davon abweichen oder ein Befehl fehlschlägt, vor einer Installation anhalten und die Ausgaben prüfen.
+
+#### Schritt 2 – fehlende Standardwerkzeuge nur bei Bedarf ergänzen
+
+Nur innerhalb der Debian-/Ubuntu-Shell:
+
+```bash
+apt update
+apt install -y ca-certificates curl git tar openssl
+```
+
+Das installiert keine Windows-Werkzeuge und verändert nicht die Android-Systempartition. Keine Java-/Android-SDK-Installation für Copilot vornehmen; Copilot CLI benötigt das nicht.
+
+#### Schritt 3 – offizielle Linux-ARM64-CLI installieren
+
+Nur wenn die Prüfung aus Schritt 1 erfolgreich war:
+
+```bash
+curl -fsSL https://gh.io/copilot-install | bash
 copilot --version
 ```
 
-Im lokalen JARVIS-Projektordner starten:
+Das offizielle Installationsskript erkennt Linux und ARM64. Bei einem Fehler nicht auf die native Termux-Installation ausweichen und keine inoffiziellen Binärdateien verwenden.
 
-```powershell
-cd <PFAD-ZUM-JARVIS-REPOSITORY>
+Anschließend starten:
+
+```bash
 copilot
 ```
 
-In der Copilot-Sitzung anmelden:
+In der CLI mit `/login` den angezeigten GitHub-Anmeldeschritten folgen. Keine persönlichen Zugriffstoken in Chatnachrichten, Dateien oder Git-Commits einfügen. OAuth-/Anmeldeinformationen bleiben lokal in der vorgesehenen Anmeldeverwaltung.
 
-```text
-/login
+#### Schritt 4 – Repository öffnen
+
+Falls noch kein lokaler Checkout existiert:
+
+```bash
+mkdir -p "$HOME/projects"
+cd "$HOME/projects"
+git clone https://github.com/dennisaga91-cyber/Jarvis.git
+cd Jarvis
 ```
 
-GitHub.com wählen und den angezeigten OAuth-Schritten folgen. Copilot CLI speichert die Anmeldung unter Windows normalerweise im Windows Credential Manager.
+Wenn das Repository bereits lokal vorhanden ist, stattdessen in diesen bestehenden Ordner wechseln. Keine zweite Kopie anlegen, ohne den Speicherort des vorhandenen Checkouts zu prüfen.
 
-Offizielle Anleitungen:
-- Installation: https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli
-- Anmeldung: https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli
+## 3. Erster Copilot-Auftrag: ausschließlich lesen
 
-## Erster Einsatz: nur lesen und prüfen
+Zunächst nur eine unabhängige Prüfung starten. Copilot darf keine Dateien ändern, keine Commits erstellen und keine kostenpflichtigen Aktionen ausführen. Bei Berechtigungsabfragen Schreibzugriffe und nicht erforderliche Werkzeuge ablehnen; niemals pauschal alle Werkzeuge freigeben.
 
-Im JARVIS-Repository ist eine `AGENTS.md` hinterlegt. Copilot CLI liest diese Agent-Anweisungen automatisch aus dem Repository-Kontext.
-
-Diesen Prompt in Copilot einfügen:
+Diesen Auftrag verwenden:
 
 ```text
-Lies zuerst AGENTS.md vollständig. Prüfe danach ausschließlich lesend den aktuellen Git-Diff und die betroffenen Call-Sites im JARVIS-Projekt.
-Ändere keine Dateien, erstelle keine Commits und führe keine Netzwerk- oder kostenpflichtigen Aktionen aus.
-Suche nur nach konkreten Problemen bei Android-RAM-Profilen, Modellwechseln, lokaler Bild-/Audioverarbeitung, API-Kostenfreigabe, Android-Berechtigungen und Tests.
-Nenne jeden bestätigten Befund mit Datei, Zeile, Auswirkung und einem minimalen Lösungsvorschlag.
+Lies AGENTS.md vollständig und beachte alle Projektregeln.
+Prüfe ausschließlich lesend den aktuellen Git-Status, den Diff und die betroffenen Call-Sites.
+Ändere keine Dateien, erstelle keine Branches oder Commits und führe keine Netzwerk- oder kostenpflichtigen Aktionen aus.
+Suche nach konkreten Problemen bei Android-RAM-Profilen, Modellwechseln, lokaler Bild-/Audioverarbeitung, API-Kostenfreigabe, Android-Berechtigungen, Datensicherheit und Tests.
+Nenne jeden bestätigten Befund mit Datei, Zeile, Auswirkung und kleinstmöglichem Lösungsvorschlag.
 Trenne bestätigte Fehler von Vermutungen. Wenn du keinen relevanten Fehler findest, sage das ausdrücklich.
 ```
 
-## Gemeinsamer Arbeitsablauf
+Copilot dient zunächst als gelegentlicher Zweitprüfer. Der Bericht wird anschließend hier geprüft. Änderungen werden nur für klar abgegrenzte Aufgaben in einem eigenen Feature-Branch umgesetzt.
 
-1. ChatGPT legt eine klar abgegrenzte Aufgabe fest und benennt die betroffenen Dateien.
-2. Copilot prüft genau diesen Bereich lokal und zunächst nur lesend.
-3. Der Copilot-Bericht wird hier zurückgegeben oder als Textdatei bereitgestellt.
-4. ChatGPT prüft die Befunde gegen den tatsächlichen Code und die Tests.
-5. Nur bestätigte, nützliche Änderungen werden in einem Feature-Branch umgesetzt.
-6. CI bleibt die technische Qualitätskontrolle. Erst danach wird eine Preview gebaut.
+## 4. Kosten- und Kontoschutz
 
-Copilot soll nicht bei jedem Arbeitsschritt parallel mitlaufen. Sinnvoll ist er vor allem bei sicherheitskritischen Änderungen, größeren Refactorings und vor einer PR-Freigabe.
+- Copilot Free: 0 USD monatliche Grundgebühr.
+- Enthalten sind 2.000 Codevervollständigungen pro Monat.
+- Copilot Free hat zusätzlich ein monatliches AI-Credit-Kontingent. GitHub nennt in der allgemeinen Tarifübersicht dafür keine feste numerische Free-Menge; im Konto angezeigte Werte sind maßgeblich.
+- Copilot Chat, Copilot CLI und Cloud-Agent-Funktionen verbrauchen AI Credits. Ein AI Credit entspricht 0,01 USD.
+- Free verwendet die automatische Modellauswahl; eine freie Auswahl aller Modelle wird nicht vorausgesetzt.
+- **Zusatznutzungsbudget auf 0 USD belassen.** Vor dem ersten CLI-Einsatz im GitHub-Konto unter den Abrechnungs-/Budgeteinstellungen kontrollieren, dass kein zusätzliches Nutzungsbudget freigegeben ist.
+- Wenn das enthaltene Kontingent erschöpft ist: Nutzung pausieren und auf den nächsten Monatszyklus warten. Kein Upgrade und keine Zusatznutzung aktivieren.
+- Keine bezahlten Modelle, Credits oder Abos freischalten. Keine kostenpflichtigen API-Aufrufe auslösen.
 
-## Warum vorerst keine MCP-Brücke?
+GitHub weist darauf hin, dass AI Credits nach Verbrauch zusätzlich gekauft werden können. Ein Budget von 0 USD ist deshalb Teil unseres Kostenschutzes und darf nicht eigenständig erhöht werden.
 
-Eine direkte Verbindung dieses ChatGPT-Chats zu einem lokalen Copilot-Prozess würde einen zusätzlichen lokalen Dienst, Authentifizierung, Rechteverwaltung und eine sichere Erreichbarkeit zwischen den Systemen benötigen. Das bringt momentan mehr Betriebs- und Fehleraufwand als zusätzlichen Nutzen.
+## 5. PC-freier Entwicklungsablauf
 
-Copilot CLI kann seinerseits MCP-Server verwenden; der GitHub MCP Server ist dort bereits eingebaut. Das ist aber nicht dasselbe wie ChatGPT kann Copilot direkt aufrufen. Eine solche Brücke wird erst neu bewertet, wenn der manuelle Zweitprüfer in mehreren konkreten JARVIS-Aufgaben nachweisbar Zeit spart.
+1. Aufgabe und betroffene Dateien hier festlegen.
+2. Änderungen in einem eigenen Branch des GitHub-Repositories vorbereiten.
+3. Bei größeren oder sicherheitskritischen Änderungen Copilot lokal auf dem S25 unabhängig und lesend prüfen lassen.
+4. Befunde gegen den tatsächlichen Code prüfen; nur bestätigte Probleme beheben.
+5. Pull Request öffnen und GitHub Actions ausführen lassen.
+6. Analyse, Tests und APK-Build anhand der CI-Ergebnisse kontrollieren.
+7. APK-Artefakt auf dem S25 herunterladen und dort installieren/testen. Ein erfolgreicher CI-Lauf ersetzt keinen Gerätetest.
 
-Offizielle MCP-Dokumentation:
-- https://docs.github.com/en/copilot/concepts/customizations/mcp
-- https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers
+Der vorhandene Workflow `.github/workflows/android-apk.yml` übernimmt Analyse, Tests und den reproduzierbaren APK-Build in GitHub Actions. Dafür ist kein lokaler Windows-PC erforderlich.
+
+## 6. Lenovo erst bei konkretem Bedarf vorbereiten
+
+Das Lenovo kann zunächst über den Browser und GitHub genutzt werden. Debian/Ubuntu unter Termux wird dort erst eingerichtet, wenn eine Aufgabe nachweislich eine lokale Linux-Shell auf dem Tablet benötigt. Vorher ist keine Linux-Installation erforderlich.
+
+Bei späterer Einrichtung zuerst Modell, Android-Version, freien Speicher und tatsächlich verfügbaren RAM prüfen. Keine großen SDKs oder KI-Modelle allein für Copilot installieren.
+
+## 7. Offizielle Quellen
+
+- [Copilot-Pläne und Funktionsumfang](https://docs.github.com/en/copilot/get-started/plans)
+- [Copilot CLI installieren](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli)
+- [Copilot CLI – Schnellstart](https://docs.github.com/en/copilot/get-started/cli-quickstart)
+- [Abrechnung und GitHub AI Credits](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing)
+- [Copilot CLI Releases – Linux ARM64](https://github.com/github/copilot-cli/releases)
+- [Dokumentierter Termux-/glibc-Konflikt](https://github.com/github/copilot-cli/issues/3333)
