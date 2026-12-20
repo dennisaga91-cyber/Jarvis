@@ -20,7 +20,7 @@ command -v tar >/dev/null 2>&1 || {
 }
 
 REPOSITORY="dennisaga91-cyber/Jarvis"
-BRANCH="feature/termux-widget-hub"
+BRANCH="termux-widget-hub"
 TEMP_DIR="$(mktemp -d "$TMPDIR/widget-hub.XXXXXX")"
 trap 'rm -rf "$TEMP_DIR"' EXIT
 
