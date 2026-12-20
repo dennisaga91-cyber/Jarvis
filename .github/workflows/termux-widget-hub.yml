@@ -40,7 +40,6 @@ jobs:
             "JARVIS HUB - DSA Hub" \
             "JARVIS HUB - MediaForge" \
             "JARVIS HUB - BuchWerkstatt" \
-            "JARVIS HUB - Synapse" \
             "JARVIS HUB - Hilfe" \
             "JARVIS HUB - Diagnose"; do
             test -f "termux-widget-hub/shortcuts/$name"
