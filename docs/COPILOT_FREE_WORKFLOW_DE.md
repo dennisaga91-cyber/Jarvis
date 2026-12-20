@@ -104,8 +104,10 @@ Wenn das Repository bereits lokal vorhanden ist, stattdessen in diesen bestehend
 
 ```bash
 copilot --version
-copilot
+copilot --deny-tool='write' --deny-tool='shell(git commit)' --deny-tool='shell(git push)'
 ```
+
+Diese Startparameter sperren den Datei-Schreibzugriff über das Copilot-Write-Werkzeug sowie Git-Commits und Pushes. Shell-Befehle, die Copilot anfordert, bleiben einzeln freigabepflichtig: zunächst ausschließlich klar lesende Befehle wie `git status`, `git diff`, `git show` oder gezielte Dateilesezugriffe freigeben. Änderungen, Löschungen, Downloads, Netzwerkaktionen und unbekannte Befehle ablehnen. Niemals `--allow-all-tools`, `--yolo` oder pauschale Berechtigungen aktivieren.
 
 In der CLI `/login` eingeben und den offiziellen GitHub-Anmeldeschritten folgen. Keine persönlichen Zugriffstoken in Chatnachrichten, Dateien oder Git-Commits einfügen. OAuth-/Anmeldeinformationen bleiben lokal in der vorgesehenen Anmeldeverwaltung.
 
