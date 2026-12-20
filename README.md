@@ -10,7 +10,7 @@
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.12+-0175C2?style=for-the-badge&logo=dart&logoColor=white)](https://dart.dev)
 [![Android](https://img.shields.io/badge/Android-API%2026%2B%20(8.0--15)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
-[![Release](https://img.shields.io/badge/Release-v1.1.0-blue?style=for-the-badge&logo=github)](https://github.com/AbuZar-Ansarii/Jarvis/releases)
+[![App version](https://img.shields.io/badge/App-v1.2.0%2B3-blue?style=for-the-badge&logo=github)](https://github.com/dennisaga91-cyber/Jarvis)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge)](LICENSE)
 [![Privacy](https://img.shields.io/badge/Privacy-Configurable%20Local--First-00E5FF?style=for-the-badge&logo=shield&logoColor=black)](https://ollama.com)
 [![Hermes](https://img.shields.io/badge/Hermes-Self--Evolving%20Engine-BA68C8?style=for-the-badge&logo=openai&logoColor=white)](https://nousresearch.com)
@@ -100,7 +100,7 @@ The following architecture diagram illustrates how J.A.R.V.I.S. coordinates Flut
 flowchart TD
     subgraph UI ["User Interface Layer (Flutter / Liquid Glass)"]
         HUD["Dual 3D Hologram HUD\n(Arc Reactor & Iron Man Hologram)"]
-        Chat["Streaming Chat View\n(SSE Token Stream + Markdown)"]
+        Chat["Chat View\n(Markdown; streaming depends on provider)"]
         Overlay["System Floating Overlay\n(Arc Reactor Bubble / Triage)"]
         Modals["Stark Dialogs\n(Radar / Optical / Air Gestures / Code Black)"]
     end
@@ -121,8 +121,10 @@ flowchart TD
     end
 
     subgraph LLM ["Inference Backends (Configurable)"]
-        Ollama["Local Offline Ollama (127.0.0.1:11434)"]
-        CloudLLM["DeepSeek / OpenAI / Gemini / OpenRouter / NVIDIA NIM"]
+        LiteRT["Built-in Android local runtime (LiteRT-LM)"]
+        Ollama["Optional user-run Ollama server"]
+        CloudLLM["Groq / OpenRouter / Gemini / DeepSeek / OpenAI"]
+        MNN["MNN – planned, not integrated"]
     end
 
     %% Wiring
@@ -136,8 +138,10 @@ flowchart TD
     JarvisService --> VoiceEngine
     JarvisService --> Hermes
 
+    AiService <--> LiteRT
     AiService <--> Ollama
     AiService <--> CloudLLM
+    MNN -. planned only .-> AiService
 
     TaskExecutor <--> AccessibilitySvc
     JarvisService <--> MainActivity
@@ -204,10 +208,10 @@ Both HUD modes continuously monitor acoustic volume and processing phases, smoot
 - **Fail-Safe & Self-Healing**: Powered by `RecoveryEngine.dart` to detect repeat loops, dismiss unexpected system dialogs, and auto-recover stuck sessions.
 - **Macro Fast-Path**: Replays verified skill scripts locally before consuming LLM tokens.
 
-### 3. 💬 Chat Mode (High-Speed Conversational Streaming)
-- **Typewriter Token Streaming**: Server-Sent Events (SSE) stream responses character-by-character with near-zero latency.
+### 3. 💬 Chat Mode (Conversational Replies)
+- **Provider-dependent streaming**: Cloud providers may stream responses when their endpoint supports it. The built-in LiteRT-LM local runtime currently returns a completed response rather than token-by-token streaming.
 - **Markdown & Code Highlighting**: Renders tables, LaTeX math formulas, quotes, and syntax-highlighted code snippets.
-- **Zero-Action Sandbox**: A safe conversational playground where the assistant will never perform unintended device clicks.
+- **Zero-Action Sandbox**: A conversational mode that does not run device actions.
 
 ---
 
@@ -379,15 +383,20 @@ J.A.R.V.I.S. bypasses standard robotic Android TTS engines by integrating **Micr
 
 J.A.R.V.I.S. is provider-agnostic and connects to any OpenAI-compatible API endpoint:
 
-| Provider | Preset Base URL | Recommended Models | Modality |
+| Provider / runtime | Preset endpoint | Current preset model | Usage |
 |---|---|---|---|
-| **Ollama (Local-First)** | `http://127.0.0.1:11434/v1` | `llama3.2`, `qwen2.5`, `llava` | Text & Vision |
-| **DeepSeek** | `https://api.deepseek.com/v1` | `deepseek-chat`, `deepseek-reasoner` | Text / Reasoning |
-| **Google Gemini** | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-2.0-flash`, `gemini-1.5-pro` | Multimodal Vision |
-| **OpenAI** | `https://api.openai.com/v1` | `gpt-4o-mini`, `gpt-4o` | Multimodal Vision |
-| **OpenRouter** | `https://openrouter.ai/api/v1` | `anthropic/claude-3.5-sonnet`, `meta/llama-3.3-70b` | Text & Vision |
-| **NVIDIA NIM** | `https://integrate.api.nvidia.com/v1` | `meta/llama-3.3-70b-instruct` | Text & Reasoning |
-| **Custom Endpoint** | User Defined | Any OpenAI-compatible model | Configurable |
+| **On-device · LiteRT-LM** | App-private native runtime | Device-adaptive Gemma 4 E4B/E2B or SmolLM2 360M | Local after model download; MNN is not integrated |
+| **Groq · Free tier** | `https://api.groq.com/openai/v1` | `openai/gpt-oss-120b` | Free-tier quotas apply |
+| **OpenRouter · Free models** | `https://openrouter.ai/api/v1` | `openrouter/free` | Free-model routing only |
+| **Google Gemini · Free tier** | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-3.8-flash` | Account/project free-tier limits apply |
+| **DeepSeek · paid** | `https://api.deepseek.com` | `deepseek-flash` | Usage billed after explicit consent |
+| **OpenAI API · paid** | `https://api.openai.com/v1` | `gpt-6-luna` | Separate API billing after explicit consent |
+| **Google Gemini · paid** | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-3.8-flash` | Usage billed after explicit consent |
+| **Groq Developer · paid** | `https://api.groq.com/openai/v1` | `openai/gpt-oss-120b` | Usage billed after explicit consent |
+| **Ollama · optional local server** | `http://127.0.0.1:11434/v1` | `llama3.2` | Requires a separately running local Ollama server |
+| **Custom endpoint** | User defined | User defined | Pricing and privacy must be checked before use |
+
+The preset IDs above are the values currently defined in `SettingsService`. Before making a paid request, review the in-app cost disclosure and the provider's own billing page. A one-time provider consent is **not** a hard spending cap or monthly budget; external account limits must be set with the provider.
 
 ---
 
