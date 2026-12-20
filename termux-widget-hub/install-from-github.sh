@@ -21,7 +21,9 @@ command -v tar >/dev/null 2>&1 || {
 
 REPOSITORY="dennisaga91-cyber/Jarvis"
 BRANCH="termux-widget-hub"
-TEMP_DIR="$(mktemp -d "$TMPDIR/widget-hub.XXXXXX")"
+TEMP_BASE="$HOME"
+if [[ -n "$TMPDIR" ]]; then TEMP_BASE="$TMPDIR"; fi
+TEMP_DIR="$(mktemp -d "$TEMP_BASE/widget-hub.XXXXXX")"
 trap 'rm -rf "$TEMP_DIR"' EXIT
 
 echo "Lade JARVIS Termux Widget Hub aus GitHub..."
