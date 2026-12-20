@@ -7,6 +7,16 @@ plugins {
 
 val jarvisStableReleaseEnabled =
     providers.gradleProperty("jarvisStableRelease").orNull == "true"
+val stableReleaseTaskRequested = gradle.startParameter.taskNames.any { taskName ->
+    taskName.contains("stable", ignoreCase = true) &&
+        taskName.contains("release", ignoreCase = true)
+}
+
+if (stableReleaseTaskRequested && !jarvisStableReleaseEnabled) {
+    throw GradleException(
+        "Stable JARVIS APKs must never use the preview/debug key. Configure the persistent release signing secrets."
+    )
+}
 val jarvisReleaseKeystorePath = System.getenv("ANDROID_RELEASE_KEYSTORE_PATH")
 val jarvisReleaseStorePassword = System.getenv("ANDROID_RELEASE_STORE_PASSWORD")
 val jarvisReleaseKeyAlias = System.getenv("ANDROID_RELEASE_KEY_ALIAS")
