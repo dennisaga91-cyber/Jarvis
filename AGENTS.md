@@ -23,6 +23,16 @@ These rules apply to every coding agent working in this repository, including Gi
 - Install a Linux environment or SDK on the Lenovo only when a specific task requires it. Do not install large toolchains speculatively.
 - For Copilot CLI on the S25, use a verified Debian/Ubuntu proot environment only after checking ARM64, glibc, and OpenSSL prerequisites. Native Android/Termux execution is not an officially supported target and must not be assumed to work.
 
+## Technology and architecture decisions
+
+- Treat previous technology choices as recorded context, not permanent commitments. Re-evaluate them when a new alternative, model, runtime, device capability, or material version change appears.
+- Before recommending an engine, framework, model, database, library, or provider, compare current alternatives against the actual product requirements. Do not select solely on raw performance or familiarity.
+- Include functional completeness, output quality, model/checkpoint and quantization fidelity, modality support, agent/tool integration, Android API maturity, hardware backends, privacy/security, licensing, maintenance, ecosystem, build complexity, cost, and device performance where relevant.
+- Separate the model from its inference runtime and its quantization/package. Do not attribute model quality to a runtime without controlled evidence.
+- Distinguish documented capabilities from features verified in this repository and from features still requiring device tests. Treat vendor benchmark claims as directional, not independent proof.
+- For quality comparisons, use the same model family/checkpoint where possible, equivalent quantization and sampling settings, matched prompts/context, and a repeatable task set. Record any differences in conversion or packaging.
+- State the recommendation, trade-offs, uncertainty, and evidence. Do not change the selected architecture merely because an alternative exists; change it only when evidence shows a better fit.
+
 ## Workflow: keep the collaboration short
 
 1. Work on one clearly scoped task at a time.
