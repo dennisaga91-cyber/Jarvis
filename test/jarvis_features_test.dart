@@ -41,6 +41,7 @@ import 'package:private_agent/services/system_diagnostics_service.dart';
 import 'package:private_agent/services/todo_service.dart';
 import 'package:private_agent/services/vision_perception_service.dart';
 import 'package:private_agent/services/workflow_service.dart';
+import 'package:intl/intl.dart';
 
 final Map<String, String> _secureStorageValues = <String, String>{};
 
