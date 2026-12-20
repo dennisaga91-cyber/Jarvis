@@ -960,7 +960,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _mediaToolTile(
             icon: Icons.video_library_outlined,
             title: 'Google Vids · Gemini Omni 1.2',
-            subtitle: 'Kostenlos: bis zu 3 Videos/Monat à 15 Sekunden mit Google-Konto. Optional: Google AI Plus €4,99/Monat (400 GB) oder €9,99 (2 TB), Pro €21,99/Monat, Ultra €99,99 oder €219,99/Monat. Vids-Limits sind kontobezogen.',
+            subtitle: 'Gratis mit Google-Konto: bis zu 3 Clips/Monat à 15 s (Omni 1.2). AI Plus €4,99/Monat (400 GB, 60 s Video/Monat); Pro €21,99/Monat (500 s); Ultra €99,99/Monat (2.500 s) oder €219,99/Monat (10.000 s). Kontolimits/Funktionen können abweichen.',
             url: 'https://vids.new',
             pricingUrl: 'https://gemini.google/de/subscriptions/',
           ),
@@ -968,7 +968,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _mediaToolTile(
             icon: Icons.movie_filter_outlined,
             title: 'Digen AI · MiniMax H3',
-            subtitle: 'Free: begrenzter Zugriff, 360p und max. 5 Sekunden. H3: 30 Credits/5 s bzw. 50 Credits/10 s, sofern verfügbar. Ultra: USD 4,99/Monat (USD 2,99 bei Jahreszahlung); Ultra Pro: USD 9,99/Monat (USD 5,99 jährlich); Ultra Max: USD 19,99/Monat (USD 11,99 jährlich).',
+            subtitle: 'Free: nur 360p/5 s mit begrenztem Zugriff. H3: 30 Credits/5 s bzw. 50 Credits/10 s. Ultra: USD 9,99/Monat oder USD 4,99/Monat jährlich; Ultra Pro: USD 19,99/Monat oder USD 9,99/Monat jährlich; Ultra Max: USD 39,99/Monat oder USD 19,99/Monat jährlich. Credits werden bei jeder Generierung abgezogen.',
             url: 'https://digen.ai/minimax',
             pricingUrl: 'https://space.digen.ai/de/subscription',
           ),
