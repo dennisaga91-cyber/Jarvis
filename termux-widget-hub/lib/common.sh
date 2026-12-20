@@ -318,7 +318,7 @@ wh_diagnose() {
   fi
   printf '\n-- Vorhandene Blender-/Soulmonsters-Starter --\n'
   find "$WH_SHORTCUTS" -maxdepth 2 -type f ! -name 'JARVIS HUB*' \
-    \( -iname '*blender*' -o -iname '*soulmon*' \) -print 2>/dev/null || true
+    \( -iname '*blender*' -o -iname '*soul*mon*' \) -print 2>/dev/null || true
   printf '\n-- App-Pakete --\n'
   wh_package_list | grep -Ei 'media.?forge|buch.?werkstatt|synapse|blender' || echo 'Keine passenden Paketnamen automatisch gefunden.'
   printf '\n-- Gemeinsamer Speicher --\n'
