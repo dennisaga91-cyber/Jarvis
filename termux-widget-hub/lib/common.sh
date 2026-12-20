@@ -349,14 +349,15 @@ wh_menu() {
     printf ' 2) Ubuntu starten\n'
     printf ' 3) GitHub Copilot CLI starten\n'
     printf ' 4) JARVIS-Entwicklung (read-only Copilot)\n'
-    printf ' 5) Blender (vorhandenen Starter verwenden)\n'
-    printf ' 6) Soulmonsters Studio (vorhandenen Starter verwenden)\n'
-    printf ' 7) DSA Dashboard Hub öffnen\n'
-    printf ' 8) MediaForge öffnen\n'
-    printf ' 9) BuchWerkstatt öffnen\n'
-    printf '10) Synapse öffnen\n'
-    printf '11) Hilfe öffnen\n'
-    printf '12) Diagnose anzeigen\n'
+    printf ' 5) JARVIS Android-App öffnen\n'
+    printf ' 6) Blender (vorhandenen Starter verwenden)\n'
+    printf ' 7) Soulmonsters Studio (vorhandenen Starter verwenden)\n'
+    printf ' 8) DSA Dashboard Hub öffnen\n'
+    printf ' 9) MediaForge öffnen\n'
+    printf '10) BuchWerkstatt öffnen\n'
+    printf '11) Synapse öffnen\n'
+    printf '12) Hilfe öffnen\n'
+    printf '13) Diagnose anzeigen\n'
     printf ' 0) Menü schließen\n\n'
     printf 'Auswahl: '
     read -r choice || return 0
@@ -365,14 +366,15 @@ wh_menu() {
       2) bash "$WH_SHORTCUTS/JARVIS HUB - Ubuntu" ;;
       3) bash "$WH_SHORTCUTS/JARVIS HUB - Copilot" ;;
       4) bash "$WH_SHORTCUTS/JARVIS HUB - JARVIS Dev" ;;
-      5) bash "$WH_SHORTCUTS/JARVIS HUB - Blender" ;;
-      6) bash "$WH_SHORTCUTS/JARVIS HUB - Soulmonsters" ;;
-      7) bash "$WH_SHORTCUTS/JARVIS HUB - DSA Hub" ;;
-      8) bash "$WH_SHORTCUTS/JARVIS HUB - MediaForge" ;;
-      9) bash "$WH_SHORTCUTS/JARVIS HUB - BuchWerkstatt" ;;
-      10) bash "$WH_SHORTCUTS/JARVIS HUB - Synapse" ;;
-      11) wh_show_help ;;
-      12) wh_diagnose ;;
+      5) bash "$WH_SHORTCUTS/JARVIS HUB - JARVIS App" ;;
+      6) bash "$WH_SHORTCUTS/JARVIS HUB - Blender" ;;
+      7) bash "$WH_SHORTCUTS/JARVIS HUB - Soulmonsters" ;;
+      8) bash "$WH_SHORTCUTS/JARVIS HUB - DSA Hub" ;;
+      9) bash "$WH_SHORTCUTS/JARVIS HUB - MediaForge" ;;
+      10) bash "$WH_SHORTCUTS/JARVIS HUB - BuchWerkstatt" ;;
+      11) bash "$WH_SHORTCUTS/JARVIS HUB - Synapse" ;;
+      12) wh_show_help ;;
+      13) wh_diagnose ;;
       0) return 0 ;;
       *) wh_error "Ungültige Auswahl." ;;
     esac
