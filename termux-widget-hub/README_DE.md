@@ -24,7 +24,7 @@ Ein deutscher, modularer Start-Hub für Termux:Widget auf Android. Er bündelt L
 **Nicht innerhalb von Debian/Ubuntu ausführen.** Zuerst mit `exit` zurück zur normalen Termux-Shell. Nach Freigabe dieses Branches:
 
 ```bash
-curl -fsSL "https://raw.githubusercontent.com/dennisaga91-cyber/Jarvis/feature/termux-widget-hub/termux-widget-hub/install-from-github.sh" | bash
+curl -fsSL "https://raw.githubusercontent.com/dennisaga91-cyber/Jarvis/termux-widget-hub/termux-widget-hub/install-from-github.sh" | bash
 ```
 
 Der Bootstrap lädt den Branch über die GitHub-API herunter und startet den Termux-Installer. Er benötigt `curl` und `tar`, die in einer üblichen Termux-Installation vorhanden sind.
