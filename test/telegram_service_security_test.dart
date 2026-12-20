@@ -6,9 +6,9 @@ void main() {
     test('accepts an allowlisted private chat from the same user', () {
       expect(
         telegramMessageCanControlDevice(
-          message: <String, Object?>{
-            'chat': <String, Object?>{'id': 12345, 'type': 'private'},
-            'from': <String, Object?>{'id': 12345, 'is_bot': false},
+          message: <String, dynamic>{
+            'chat': <String, dynamic>{'id': 12345, 'type': 'private'},
+            'from': <String, dynamic>{'id': 12345, 'is_bot': false},
           },
           allowedChatIds: <String>['12345'],
         ),
@@ -19,9 +19,9 @@ void main() {
     test('rejects group chats even if the group ID is allowlisted', () {
       expect(
         telegramMessageCanControlDevice(
-          message: <String, Object?>{
-            'chat': <String, Object?>{'id': -10012345, 'type': 'supergroup'},
-            'from': <String, Object?>{'id': 12345, 'is_bot': false},
+          message: <String, dynamic>{
+            'chat': <String, dynamic>{'id': -10012345, 'type': 'supergroup'},
+            'from': <String, dynamic>{'id': 12345, 'is_bot': false},
           },
           allowedChatIds: <String>['-10012345'],
         ),
@@ -32,9 +32,9 @@ void main() {
     test('rejects private messages when sender and chat IDs differ', () {
       expect(
         telegramMessageCanControlDevice(
-          message: <String, Object?>{
-            'chat': <String, Object?>{'id': 12345, 'type': 'private'},
-            'from': <String, Object?>{'id': 67890, 'is_bot': false},
+          message: <String, dynamic>{
+            'chat': <String, dynamic>{'id': 12345, 'type': 'private'},
+            'from': <String, dynamic>{'id': 67890, 'is_bot': false},
           },
           allowedChatIds: <String>['12345'],
         ),
@@ -45,9 +45,9 @@ void main() {
     test('rejects users not present in the allowlist', () {
       expect(
         telegramMessageCanControlDevice(
-          message: <String, Object?>{
-            'chat': <String, Object?>{'id': 12345, 'type': 'private'},
-            'from': <String, Object?>{'id': 12345, 'is_bot': false},
+          message: <String, dynamic>{
+            'chat': <String, dynamic>{'id': 12345, 'type': 'private'},
+            'from': <String, dynamic>{'id': 12345, 'is_bot': false},
           },
           allowedChatIds: <String>['99999'],
         ),
@@ -58,9 +58,9 @@ void main() {
     test('rejects bot senders in private chats', () {
       expect(
         telegramMessageCanControlDevice(
-          message: <String, Object?>{
-            'chat': <String, Object?>{'id': 12345, 'type': 'private'},
-            'from': <String, Object?>{'id': 12345, 'is_bot': true},
+          message: <String, dynamic>{
+            'chat': <String, dynamic>{'id': 12345, 'type': 'private'},
+            'from': <String, dynamic>{'id': 12345, 'is_bot': true},
           },
           allowedChatIds: <String>['12345'],
         ),
@@ -71,8 +71,8 @@ void main() {
     test('rejects messages without sender identity', () {
       expect(
         telegramMessageCanControlDevice(
-          message: <String, Object?>{
-            'chat': <String, Object?>{'id': 12345, 'type': 'private'},
+          message: <String, dynamic>{
+            'chat': <String, dynamic>{'id': 12345, 'type': 'private'},
           },
           allowedChatIds: <String>['12345'],
         ),
@@ -83,9 +83,9 @@ void main() {
     test('trims whitespace around configured allowlist IDs', () {
       expect(
         telegramMessageCanControlDevice(
-          message: <String, Object?>{
-            'chat': <String, Object?>{'id': 12345, 'type': 'private'},
-            'from': <String, Object?>{'id': 12345, 'is_bot': false},
+          message: <String, dynamic>{
+            'chat': <String, dynamic>{'id': 12345, 'type': 'private'},
+            'from': <String, dynamic>{'id': 12345, 'is_bot': false},
           },
           allowedChatIds: <String>[' 12345 '],
         ),
