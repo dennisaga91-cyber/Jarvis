@@ -42,37 +42,78 @@ class OnDeviceAiManager(context: Context) :
         private const val METHOD_CHANNEL = "com.privateagent/on_device_ai"
         private const val EVENT_CHANNEL = "com.privateagent/on_device_ai/events"
 
-        private const val MODEL_NAME = "Gemma 4 E2B"
-        private const val MODEL_FILE_NAME = "gemma-4-E2B-it.litertlm"
         private const val MODEL_DIRECTORY = "models"
+        private const val MODEL_PREFERENCES = "jarvis_on_device_ai"
+        private const val SELECTED_MODEL_KEY = "selected_model_id"
+        private const val DEFAULT_MODEL_ID = "gemma4_e4b"
 
-        // Pinned Hugging Face revision. The SHA-256 below is checked before the
-        // completed file is atomically moved into its final location.
-        private const val MODEL_URL =
-            "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/ee5aff3/gemma-4-E2B-it.litertlm"
-        private const val MODEL_SHA256 =
-            "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415"
+        private data class ModelVariant(
+            val id: String,
+            val name: String,
+            val fileName: String,
+            val url: String,
+            val sha256: String,
+            val minimumBytes: Long,
+            val requiredFreeBytes: Long,
+            val downloadSizeLabel: String,
+            val description: String
+        )
 
-        // The published file is approximately 2.48 GB. Hash verification is the
-        // authoritative integrity check; this lower bound catches short files.
-        private const val MIN_MODEL_BYTES = 2_300_000_000L
-        private const val REQUIRED_FREE_BYTES = 3_250_000_000L
+        // Both models are official LiteRT-LM exports. The selected E4B model is
+        // the stronger default; E2B remains available as a smaller fallback.
+        // Pinned Hugging Face revisions and SHA-256 checks protect model integrity.
+        private val MODEL_VARIANTS = listOf(
+            ModelVariant(
+                id = "gemma4_e2b",
+                name = "Gemma 4 E2B",
+                fileName = "gemma-4-E2B-it.litertlm",
+                url = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/ee5aff3/gemma-4-E2B-it.litertlm",
+                sha256 = "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415",
+                minimumBytes = 2_300_000_000L,
+                requiredFreeBytes = 3_250_000_000L,
+                downloadSizeLabel = "ca. 2,48 GB",
+                description = "Kleiner und speichersparender"
+            ),
+            ModelVariant(
+                id = "gemma4_e4b",
+                name = "Gemma 4 E4B",
+                fileName = "gemma-4-E4B-it.litertlm",
+                url = "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/28299f3/gemma-4-E4B-it.litertlm",
+                sha256 = "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0",
+                minimumBytes = 3_500_000_000L,
+                requiredFreeBytes = 4_500_000_000L,
+                downloadSizeLabel = "ca. 3,66 GB",
+                description = "Leistungsstärker · empfohlene Standardwahl"
+            )
+        )
     }
 
     private val appContext = context.applicationContext
+    private val modelPreferences = appContext.getSharedPreferences(MODEL_PREFERENCES, Context.MODE_PRIVATE)
+    @Volatile private var selectedModelId: String =
+        modelPreferences.getString(SELECTED_MODEL_KEY, DEFAULT_MODEL_ID) ?: DEFAULT_MODEL_ID
     private val mainHandler = Handler(Looper.getMainLooper())
     private val inferenceExecutor = Executors.newSingleThreadExecutor()
     private val downloadExecutor = Executors.newSingleThreadExecutor()
     private val downloadRunning = AtomicBoolean(false)
 
     private val modelDirectory = File(appContext.filesDir, MODEL_DIRECTORY)
-    private val modelFile = File(modelDirectory, MODEL_FILE_NAME)
-    private val partialFile = File(modelDirectory, "$MODEL_FILE_NAME.part")
 
     @Volatile private var engine: Engine? = null
+    @Volatile private var engineModelId: String? = null
     @Volatile private var activeBackend = "not loaded"
     @Volatile private var lastError: String? = null
     @Volatile private var eventSink: EventChannel.EventSink? = null
+
+    private val selectedVariant: ModelVariant
+        get() = MODEL_VARIANTS.firstOrNull { it.id == selectedModelId }
+            ?: MODEL_VARIANTS.first { it.id == DEFAULT_MODEL_ID }
+
+    private fun modelFile(variant: ModelVariant): File =
+        File(modelDirectory, variant.fileName)
+
+    private fun partialModelFile(variant: ModelVariant): File =
+        File(modelDirectory, "${variant.fileName}.part")
 
     fun attach(messenger: BinaryMessenger) {
         MethodChannel(messenger, METHOD_CHANNEL).setMethodCallHandler(this)
@@ -90,6 +131,7 @@ class OnDeviceAiManager(context: Context) :
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "status" -> result.success(statusSnapshot())
+            "selectModel" -> selectModel(call, result)
             "downloadModel" -> startDownload(result)
             "generate" -> generate(call, result)
             "unloadModel" -> unloadModel(result)
@@ -104,19 +146,62 @@ class OnDeviceAiManager(context: Context) :
         } catch (_: Exception) {
             0L
         }
+        val variant = selectedVariant
+        val currentModelFile = modelFile(variant)
+        val options = MODEL_VARIANTS.map { item ->
+            val file = modelFile(item)
+            mapOf(
+                "id" to item.id,
+                "name" to item.name,
+                "description" to item.description,
+                "downloadSizeLabel" to item.downloadSizeLabel,
+                "installed" to (file.isFile && file.length() >= item.minimumBytes),
+                "sizeBytes" to if (file.isFile) file.length() else 0L,
+                "requiredFreeBytes" to item.requiredFreeBytes
+            )
+        }
         return mapOf(
-            "modelName" to MODEL_NAME,
-            "modelFileName" to MODEL_FILE_NAME,
-            "modelInstalled" to (modelFile.isFile && modelFile.length() >= MIN_MODEL_BYTES),
-            "modelSizeBytes" to if (modelFile.isFile) modelFile.length() else 0L,
-            "minimumModelBytes" to MIN_MODEL_BYTES,
+            "selectedModelId" to variant.id,
+            "modelName" to variant.name,
+            "modelFileName" to variant.fileName,
+            "modelInstalled" to (currentModelFile.isFile && currentModelFile.length() >= variant.minimumBytes),
+            "modelSizeBytes" to if (currentModelFile.isFile) currentModelFile.length() else 0L,
+            "minimumModelBytes" to variant.minimumBytes,
+            "downloadSizeLabel" to variant.downloadSizeLabel,
             "availableStorageBytes" to free,
-            "requiredFreeBytes" to REQUIRED_FREE_BYTES,
-            "modelLoaded" to (engine != null),
+            "requiredFreeBytes" to variant.requiredFreeBytes,
+            "modelLoaded" to (engine != null && engineModelId == variant.id),
             "backend" to activeBackend,
             "downloading" to downloadRunning.get(),
+            "modelOptions" to options,
             "lastError" to lastError
         )
+    }
+
+    private fun selectModel(call: MethodCall, result: MethodChannel.Result) {
+        val requestedId = call.argument<String>("modelId")?.trim().orEmpty()
+        val variant = MODEL_VARIANTS.firstOrNull { it.id == requestedId }
+        if (variant == null) {
+            result.error("UNKNOWN_MODEL", "The requested local model is not supported.", null)
+            return
+        }
+        if (downloadRunning.get()) {
+            result.error("DOWNLOAD_BUSY", "Wait until the current model download has finished before switching models.", null)
+            return
+        }
+        inferenceExecutor.execute {
+            try {
+                closeEngine()
+                selectedModelId = variant.id
+                modelPreferences.edit().putString(SELECTED_MODEL_KEY, variant.id).apply()
+                lastError = null
+                mainHandler.post { result.success(statusSnapshot()) }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    result.error("MODEL_SELECTION_FAILED", error.message, null)
+                }
+            }
+        }
     }
 
     private fun startDownload(result: MethodChannel.Result) {
@@ -125,26 +210,28 @@ class OnDeviceAiManager(context: Context) :
             return
         }
 
+        val variant = selectedVariant
+        val targetModelFile = modelFile(variant)
         downloadExecutor.execute {
             try {
                 modelDirectory.mkdirs()
-                if (modelFile.isFile && modelFile.length() >= MIN_MODEL_BYTES) {
+                if (targetModelFile.isFile && targetModelFile.length() >= variant.minimumBytes) {
                     postSuccess(result, statusSnapshot())
                     return@execute
                 }
 
                 val freeBytes = StatFs(appContext.filesDir.absolutePath).availableBytes
-                if (freeBytes < REQUIRED_FREE_BYTES) {
+                if (freeBytes < variant.requiredFreeBytes) {
                     throw IllegalStateException(
-                        "Not enough free storage. Gemma 4 E2B needs about 2.48 GB (2.31 GiB); " +
-                            "keep at least 3.25 GB (about 3.0 GiB) free before downloading."
+                        "Not enough free storage. ${variant.name} needs ${variant.downloadSizeLabel}; " +
+                            "keep at least ${variant.requiredFreeBytes / 1_000_000_000.0} GB free before downloading."
                     )
                 }
 
                 emitProgress("starting", 0L, -1L)
-                downloadModelFile()
+                downloadModelFile(variant, targetModelFile, partialModelFile(variant))
                 lastError = null
-                emitProgress("complete", modelFile.length(), modelFile.length())
+                emitProgress("complete", targetModelFile.length(), targetModelFile.length())
                 postSuccess(result, statusSnapshot())
             } catch (error: Exception) {
                 lastError = error.message ?: "Model download failed."
@@ -158,9 +245,9 @@ class OnDeviceAiManager(context: Context) :
         }
     }
 
-    private fun downloadModelFile() {
+    private fun downloadModelFile(variant: ModelVariant, finalFile: File, partialFile: File) {
         var offset = if (partialFile.isFile) partialFile.length() else 0L
-        val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
+        val connection = (URL(variant.url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true
             connectTimeout = 30_000
             readTimeout = 90_000
@@ -215,7 +302,7 @@ class OnDeviceAiManager(context: Context) :
             }
 
             val completedBytes = partialFile.length()
-            if (completedBytes < MIN_MODEL_BYTES) {
+            if (completedBytes < variant.minimumBytes) {
                 throw IllegalStateException(
                     "The model download is incomplete ($completedBytes bytes). " +
                         "Retry the download; the partial file will be resumed when supported."
@@ -223,17 +310,17 @@ class OnDeviceAiManager(context: Context) :
             }
 
             val actualHash = sha256(partialFile)
-            if (!actualHash.equals(MODEL_SHA256, ignoreCase = true)) {
+            if (!actualHash.equals(variant.sha256, ignoreCase = true)) {
                 partialFile.delete()
                 throw IllegalStateException(
                     "Model integrity check failed (SHA-256 mismatch). The incomplete file was removed."
                 )
             }
 
-            if (modelFile.exists() && !modelFile.delete()) {
+            if (finalFile.exists() && !finalFile.delete()) {
                 throw IllegalStateException("Could not replace the previous model file.")
             }
-            if (!partialFile.renameTo(modelFile)) {
+            if (!partialFile.renameTo(finalFile)) {
                 throw IllegalStateException("Could not finalize the verified model file.")
             }
         } finally {
@@ -269,14 +356,16 @@ class OnDeviceAiManager(context: Context) :
 
         inferenceExecutor.execute {
             try {
-                if (!modelFile.isFile || modelFile.length() < MIN_MODEL_BYTES) {
+                val variant = selectedVariant
+                val currentModelFile = modelFile(variant)
+                if (!currentModelFile.isFile || currentModelFile.length() < variant.minimumBytes) {
                     throw IllegalStateException(
-                        "The local Gemma model is not installed yet. Open Settings → AI Intelligence Engine " +
-                            "and download the on-device model first."
+                        "The local ${variant.name} model is not installed yet. Open Settings → AI Intelligence Engine " +
+                            "and download the selected on-device model first."
                     )
                 }
 
-                val activeEngine = ensureEngine()
+                val activeEngine = ensureEngine(variant, currentModelFile)
                 val initialMessages = rawHistory.mapNotNull { entry ->
                     val item = entry as? Map<*, *> ?: return@mapNotNull null
                     val role = item["role"]?.toString()
@@ -338,8 +427,11 @@ class OnDeviceAiManager(context: Context) :
         }
     }
 
-    private fun ensureEngine(): Engine {
-        engine?.let { return it }
+    private fun ensureEngine(variant: ModelVariant, modelFile: File): Engine {
+        engine?.let {
+            if (engineModelId == variant.id) return it
+            closeEngine()
+        }
 
         val cachePath = appContext.cacheDir.absolutePath
         val gpuEngine = Engine(
@@ -355,6 +447,7 @@ class OnDeviceAiManager(context: Context) :
         try {
             gpuEngine.initialize()
             engine = gpuEngine
+            engineModelId = variant.id
             activeBackend = "GPU (vision GPU, audio CPU)"
             lastError = null
             return gpuEngine
@@ -375,6 +468,7 @@ class OnDeviceAiManager(context: Context) :
             try {
                 cpuEngine.initialize()
                 engine = cpuEngine
+                engineModelId = variant.id
                 activeBackend = "CPU (text, vision and audio)"
                 lastError = "GPU backend unavailable; using CPU."
                 return cpuEngine
@@ -402,11 +496,14 @@ class OnDeviceAiManager(context: Context) :
     private fun deleteModel(result: MethodChannel.Result) {
         inferenceExecutor.execute {
             try {
+                val variant = selectedVariant
                 closeEngine()
-                if (modelFile.exists() && !modelFile.delete()) {
+                val target = modelFile(variant)
+                val partial = partialModelFile(variant)
+                if (target.exists() && !target.delete()) {
                     throw IllegalStateException("Could not delete the installed model.")
                 }
-                if (partialFile.exists()) partialFile.delete()
+                if (partial.exists()) partial.delete()
                 mainHandler.post { result.success(statusSnapshot()) }
             } catch (error: Exception) {
                 mainHandler.post {
@@ -419,6 +516,7 @@ class OnDeviceAiManager(context: Context) :
     private fun closeEngine() {
         val current = engine
         engine = null
+        engineModelId = null
         activeBackend = "not loaded"
         current?.close()
     }
