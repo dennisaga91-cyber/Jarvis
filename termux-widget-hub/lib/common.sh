@@ -52,36 +52,48 @@ wh_debian_command() {
 }
 
 wh_launch_copilot() {
-  wh_msg "Starte GitHub Copilot CLI in Debian."
+  wh_msg "Starte GitHub Copilot CLI mit eigener D-Bus- und Schlüsselbund-Sitzung."
   wh_debian_command '
     if [[ -f "$HOME/.profile" ]]; then source "$HOME/.profile"; fi
     if ! command -v copilot >/dev/null 2>&1; then
       echo "Copilot CLI ist in Debian nicht installiert."
       exec bash -l
     fi
-    cd "$HOME/Jarvis-Copilot-Setup" 2>/dev/null || cd "$HOME"
-    exec copilot
+    if ! command -v dbus-run-session >/dev/null 2>&1; then
+      echo "dbus-run-session fehlt. Sichere Copilot-Anmeldung wird nicht gestartet."
+      exit 1
+    fi
+    if [[ ! -x "$HOME/.local/bin/unlock-keyring" ]]; then
+      echo "Der GNOME-Keyring-Entsperrer fehlt. Bitte nicht die Klartextspeicherung wählen."
+      exit 1
+    fi
+    exec dbus-run-session -- bash -lc "source \"\$HOME/.profile\" 2>/dev/null || true; \"\$HOME/.local/bin/unlock-keyring\" || exit; cd \"\$HOME/Jarvis-Copilot-Setup\" 2>/dev/null || cd \"\$HOME\"; exec copilot"
   '
 }
 
 wh_launch_jarvis_dev() {
-  wh_msg "Starte JARVIS-Entwicklung mit verweigerten Shell- und Schreibwerkzeugen."
+  wh_msg "Starte JARVIS-Entwicklung mit sicherem Schlüsselbund und gesperrten Shell-/Schreibwerkzeugen."
   wh_debian_command '
     if [[ -f "$HOME/.profile" ]]; then source "$HOME/.profile"; fi
     repo="/root/Jarvis-Copilot-Setup"
     if [[ ! -d "$repo/.git" ]]; then
       echo "JARVIS-Repository nicht gefunden: $repo"
       echo "Passe den Pfad bei Bedarf in der Hilfe an."
-      exec bash -l
+      exit 1
     fi
     if ! command -v copilot >/dev/null 2>&1; then
       echo "Copilot CLI ist in Debian nicht installiert."
-      exec bash -l
+      exit 1
     fi
-    cd "$repo"
-    echo "JARVIS-Arbeitsverzeichnis: $PWD"
-    echo "Copilot startet mit verweigerten Shell- und Schreibwerkzeugen."
-    exec copilot --deny-tool=shell --deny-tool=write
+    if ! command -v dbus-run-session >/dev/null 2>&1; then
+      echo "dbus-run-session fehlt. Sichere Copilot-Anmeldung wird nicht gestartet."
+      exit 1
+    fi
+    if [[ ! -x "$HOME/.local/bin/unlock-keyring" ]]; then
+      echo "Der GNOME-Keyring-Entsperrer fehlt. Bitte nicht die Klartextspeicherung wählen."
+      exit 1
+    fi
+    exec dbus-run-session -- bash -lc "source \"\$HOME/.profile\" 2>/dev/null || true; \"\$HOME/.local/bin/unlock-keyring\" || exit; cd \"\$repo\"; exec copilot --deny-tool=shell --deny-tool=write"
   '
 }
 
