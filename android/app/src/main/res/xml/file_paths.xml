@@ -2,6 +2,8 @@
 <paths>
     <external-cache-path name="external_cache" path="." />
     <cache-path name="internal_cache" path="." />
+    <!-- APKs are downloaded here, SHA-256 verified, then handed to Android. -->
+    <cache-path name="jarvis_updates" path="updates/" />
     <files-path name="internal_files" path="." />
 </paths>
 
