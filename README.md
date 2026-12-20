@@ -27,6 +27,10 @@
 
 ## 🌟 System Overview
 
+## Selectable local AI runtimes
+
+JARVIS currently includes the LiteRT-LM Android runtime. A second local runtime (Alibaba MNN) is under evaluation for a side-by-side implementation. The goal is to let users select a runtime and its compatible model artifact independently. MNN is not yet integrated or device-validated; see [the German runtime architecture and comparison plan](docs/AI_RUNTIME_SELECTION_AND_TEST_PLAN_DE.md). Do not treat the planned MNN adapter as available until the implementation and S25 tests are complete.
+
 ## Device-aware local AI profiles
 
 Jarvis selects its local model using Android's reported physical RAM:
