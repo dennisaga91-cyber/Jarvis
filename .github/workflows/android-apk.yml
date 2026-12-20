@@ -121,6 +121,7 @@ jobs:
         run: flutter build apk --release --flavor preview --no-pub
 
       - name: Package verified preview APK delivery
+        id: package-preview
         if: >-
           ${{ !cancelled() && steps.analyze.outcome == 'success' &&
           steps.tests.outcome == 'success' && steps.apk.outcome == 'success' }}
@@ -136,21 +137,37 @@ jobs:
           version="$(sed -n 's/^version: *//p' pubspec.yaml | head -n 1)"
           version_name="${version%%+*}"
           version_code="${version##*+}"
-          [[ "$version_code" =~ ^[0-9]+$ ]]
+          [[ "$version_code" =~ ^[0-9]+$ ]] || {
+            echo "::error::pubspec.yaml does not contain a numeric Android build number."
+            exit 1
+          }
           apksigner="$(find "$ANDROID_HOME/build-tools" -type f \
             -name apksigner -print | sort -V | tail -n 1)"
-          test -x "$apksigner"
+          test -x "$apksigner" || {
+            echo "::error::Android apksigner was not found."
+            exit 1
+          }
           aapt="$(find "$ANDROID_HOME/build-tools" -type f \
             -name aapt -print | sort -V | tail -n 1)"
-          test -x "$aapt"
+          test -x "$aapt" || {
+            echo "::error::Android aapt was not found."
+            exit 1
+          }
           package_line="$("$aapt" dump badging "$source_apk" | sed -n '1p')"
-          [[ "$package_line" == "package: name='com.privateagent.private_agent.preview' versionCode='$version_code' versionName='$version_name'"* ]]
+          if [[ "$package_line" != "package: name='com.privateagent.private_agent.preview' versionCode='$version_code' versionName='$version_name'"* ]]; then
+            echo "::error::Preview APK package ID or version does not match pubspec.yaml."
+            printf 'aapt reported: %s\n' "$package_line"
+            exit 1
+          fi
           signer_sha256="$(
             "$apksigner" verify --print-certs "$source_apk" |
             sed -n 's/^Signer #1 certificate SHA-256 digest: //p' |
             tr -d ':' | tr '[:upper:]' '[:lower:]'
           )"
-          [[ "$signer_sha256" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$signer_sha256" =~ ^[a-f0-9]{64}$ ]] || {
+            echo "::error::Could not verify the preview APK signing certificate."
+            exit 1
+          }
           delivery="$RUNNER_TEMP/jarvis-preview-delivery"
           mkdir -p "$delivery"
           cp "$source_apk" "$delivery/JARVIS-Preview-${version_name}-${version_code}.apk"
@@ -179,6 +196,7 @@ jobs:
               json.dump(metadata, handle, ensure_ascii=False, indent=2)
               handle.write("\n")
           PY
+          test -s "$delivery/build-info.json"
           cat > "$delivery/INSTALL.txt" <<'EOF'
           JARVIS Preview APK
 
@@ -195,7 +213,8 @@ jobs:
       - name: Upload verified preview delivery package
         if: >-
           ${{ !cancelled() && steps.analyze.outcome == 'success' &&
-          steps.tests.outcome == 'success' && steps.apk.outcome == 'success' }}
+          steps.tests.outcome == 'success' && steps.apk.outcome == 'success' &&
+          steps.package-preview.outcome == 'success' }}
         uses: actions/upload-artifact@v7.0.2
         with:
           name: Jarvis-Android-Preview-${{ github.run_number }}
@@ -212,3 +231,4 @@ jobs:
           [[ "${{ steps.analyze.outcome }}" == "success" ]]
           [[ "${{ steps.tests.outcome }}" == "success" ]]
           [[ "${{ steps.apk.outcome }}" == "success" ]]
+          [[ "${{ steps.package-preview.outcome }}" == "success" ]]
