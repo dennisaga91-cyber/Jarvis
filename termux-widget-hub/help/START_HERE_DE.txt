@@ -51,16 +51,18 @@ JARVIS HUB - Debian / Ubuntu
 
 JARVIS HUB - Copilot
   Startet GitHub Copilot CLI in Debian im bisherigen Setup-Verzeichnis
-  /root/Jarvis-Copilot-Setup. Der Start ist interaktiv; die vorhandene
-  GitHub-Anmeldung wird von Copilot verwendet.
+  /root/Jarvis-Copilot-Setup. Vor dem Start wird eine eigene D-Bus-Sitzung
+  geöffnet und der GNOME-Keyring-Entsperrer aufgerufen. Das Schlüsselbund-
+  Passwort wird verdeckt abgefragt – einmal je neu gestarteter Copilot-Sitzung.
+  Die vorhandene GitHub-Anmeldung wird von Copilot verwendet. Fehlt der
+  Entsperrer, bricht der Starter ab, statt Klartextspeicherung anzubieten.
 
 JARVIS HUB - JARVIS Dev
-  Startet Copilot im JARVIS-Repository mit verweigerten Shell- und
-  Schreibwerkzeugen:
+  Startet Copilot im JARVIS-Repository mit eigener D-Bus-/Keyring-Sitzung und
+  verweigerten Shell- und Schreibwerkzeugen:
     --deny-tool=shell --deny-tool=write
-  Das ist für lesende Prüfung gedacht, nicht für Codeänderungen. Für
-  Änderungen den normalen Copilot-Starter oder eine bewusst angepasste
-  Berechtigung verwenden.
+  Das Schlüsselbund-Passwort wird verdeckt abgefragt. Dieser Modus ist für
+  lesende Prüfung gedacht, nicht für Codeänderungen.
 
 JARVIS HUB - Blender
   Sucht einen bereits vorhandenen Shortcut, dessen Dateiname "blender"
