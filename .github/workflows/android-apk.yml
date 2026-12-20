@@ -160,9 +160,9 @@ jobs:
             exit 1
           fi
           signer_sha256="$(
-            "$apksigner" verify --print-certs "$source_apk" |
-            sed -n 's/^Signer #1 certificate SHA-256 digest: //p' |
-            tr -d ':' | tr '[:upper:]' '[:lower:]'
+            "$apksigner" verify --print-certs "$source_apk" 2>&1 |
+            sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' |
+            tr -d '\r:' | tr '[:upper:]' '[:lower:]'
           )"
           [[ "$signer_sha256" =~ ^[a-f0-9]{64}$ ]] || {
             echo "::error::Could not verify the preview APK signing certificate."

@@ -141,9 +141,9 @@ jobs:
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print | sort -V | tail -n 1)"
           test -x "$APKSIGNER"
           APK_SIGNER_SHA256="$(
-            "$APKSIGNER" verify --print-certs "$APK_NAME" |
-            sed -n 's/^Signer #1 certificate SHA-256 digest: //p' |
-            tr -d ':' | tr '[:upper:]' '[:lower:]'
+            "$APKSIGNER" verify --print-certs "$APK_NAME" 2>&1 |
+            sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' |
+            tr -d '\r:' | tr '[:upper:]' '[:lower:]'
           )"
           [[ "$APK_SIGNER_SHA256" == "$SIGNER_SHA256" ]] || {
             echo "::error::Signed APK certificate does not match the persistent release keystore."
