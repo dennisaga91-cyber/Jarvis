@@ -7,8 +7,8 @@ import 'package:http/testing.dart';
 import 'package:private_agent/services/app_update_service.dart';
 
 const _channel = MethodChannel('com.privateagent/updates');
-const _signer = 'a' * 64;
-const _otherSigner = 'b' * 64;
+const _signer = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+const _otherSigner = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -62,7 +62,7 @@ void main() {
         'versionName': '1.2.1',
         'versionCode': 4,
         'apkAsset': 'JARVIS-1.2.1-4.apk',
-        'apkSha256': 'c' * 64,
+        'apkSha256': 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
         'signerCertificateSha256': signer,
         'changelog': 'Sicherheits- und Qualitätsverbesserungen.',
       };
