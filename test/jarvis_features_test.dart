@@ -86,8 +86,8 @@ void _installOnDeviceAiMock() {
                 'requiredFreeBytes': 3250000000,
                 'minimumRamBytes': 6442450944,
                 'minimumRamLabel': '6 GiB RAM',
-                'compatibleWithDevice': true,
-                'recommendedForDevice': false,
+                'compatibleWithDevice': _mockOnDeviceRamMb >= 6144,
+                'recommendedForDevice': _mockRecommendedOnDeviceModelId == 'gemma4_e2b',
                 'supportsVision': true,
                 'supportsAudio': true,
               },
@@ -101,8 +101,8 @@ void _installOnDeviceAiMock() {
                 'requiredFreeBytes': 4500000000,
                 'minimumRamBytes': 9663676416,
                 'minimumRamLabel': '9 GiB RAM',
-                'compatibleWithDevice': true,
-                'recommendedForDevice': false,
+                'compatibleWithDevice': _mockOnDeviceRamMb >= 9216,
+                'recommendedForDevice': _mockRecommendedOnDeviceModelId == 'gemma4_e4b',
                 'supportsVision': true,
                 'supportsAudio': true,
               },
@@ -116,8 +116,8 @@ void _installOnDeviceAiMock() {
                 'requiredFreeBytes': 700000000,
                 'minimumRamBytes': 3221225472,
                 'minimumRamLabel': '3 GiB RAM',
-                'compatibleWithDevice': true,
-                'recommendedForDevice': false,
+                'compatibleWithDevice': _mockOnDeviceRamMb >= 3072,
+                'recommendedForDevice': _mockRecommendedOnDeviceModelId == 'smollm2_360m',
                 'supportsVision': false,
                 'supportsAudio': false,
               },
@@ -1289,7 +1289,8 @@ void main() {
     });
   });
 
-  group('Local Gemma multimodal routing', () {    test('Recommends SmolLM2 for a 4GB-class tablet profile', () async {
+  group('Local Gemma multimodal routing', () {
+    test('Recommends SmolLM2 for a 4GB-class tablet profile', () async {
       final settings = SettingsService.instance;
       await settings.init();
       await settings.setProvider('on_device');
@@ -1313,6 +1314,8 @@ void main() {
       expect(compact['compatibleWithDevice'], isTrue);
       expect(compact['supportsVision'], isFalse);
       expect(compact['supportsAudio'], isFalse);
+      final e4b = options.firstWhere((item) => item['id'] == 'gemma4_e4b');
+      expect(e4b['compatibleWithDevice'], isFalse);
     });
 
     test('Blocks image analysis on the compact text-only local model', () async {
