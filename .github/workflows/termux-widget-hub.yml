@@ -1,0 +1,46 @@
+name: Termux Widget Hub checks
+
+on:
+  pull_request:
+    paths:
+      - "termux-widget-hub/**"
+      - ".github/workflows/termux-widget-hub.yml"
+  push:
+    branches: [feature/termux-widget-hub]
+    paths:
+      - "termux-widget-hub/**"
+      - ".github/workflows/termux-widget-hub.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bash-syntax:
+    name: Validate Termux launcher scripts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+      - name: Validate Bash syntax
+        run: bash termux-widget-hub/tests/syntax-check.sh
+      - name: Check required launcher files
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in \
+            "JARVIS HUB - Widget Hub" \
+            "JARVIS HUB - Debian" \
+            "JARVIS HUB - Ubuntu" \
+            "JARVIS HUB - Copilot" \
+            "JARVIS HUB - JARVIS Dev" \
+            "JARVIS HUB - JARVIS App" \
+            "JARVIS HUB - Blender" \
+            "JARVIS HUB - Soulmonsters" \
+            "JARVIS HUB - DSA Hub" \
+            "JARVIS HUB - MediaForge" \
+            "JARVIS HUB - BuchWerkstatt" \
+            "JARVIS HUB - Hilfe" \
+            "JARVIS HUB - Diagnose"; do
+            test -f "termux-widget-hub/shortcuts/$name"
+          done
