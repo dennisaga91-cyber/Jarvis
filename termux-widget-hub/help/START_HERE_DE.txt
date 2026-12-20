@@ -15,7 +15,7 @@ Die Installation muss in der normalen Termux-Shell erfolgen – nicht am Prompt
 root@localhost in Debian oder Ubuntu.
 
 Einzeilige Installation (nach Freigabe des Pull Requests):
-curl -fsSL "https://raw.githubusercontent.com/dennisaga91-cyber/Jarvis/feature/termux-widget-hub/termux-widget-hub/install-from-github.sh" | bash
+curl -fsSL "https://raw.githubusercontent.com/dennisaga91-cyber/Jarvis/termux-widget-hub/termux-widget-hub/install-from-github.sh" | bash
 
 Der Installer legt Folgendes an:
   ~/.termux-widget-hub/       gemeinsame Logik, Hilfe, Konfiguration, Logs
