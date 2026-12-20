@@ -84,7 +84,7 @@ JARVIS HUB - DSA Hub
   Verzeichnissen und zeigt die Datei im Browser. Alternativ DSA_HUB_HTML oder
   DSA_HUB_URL in config.sh setzen.
 
-JARVIS HUB - MediaForge / BuchWerkstatt / Synapse
+JARVIS HUB - MediaForge / BuchWerkstatt
   Prüft zunächst installierte Android-Pakete anhand des Namens. Bei genau einem
   Treffer wird die App geöffnet. Bei mehreren Treffern muss die Paket-ID in
   config.sh eingetragen werden. Falls keine App installiert ist, kann der
@@ -106,11 +106,12 @@ Beispiel für installierte Android-Apps:
   JARVIS_PACKAGE="dein.tatsaechlicher.jarvis.package.name"
   MEDIAFORGE_PACKAGE="dein.tatsaechlicher.package.name"
   BUCHWERKSTATT_PACKAGE="de.buchwerkstatt.offline"
-  SYNAPSE_PACKAGE="dein.tatsaechlicher.synapse.package.name"
 
-Wichtig: Die Paket-IDs für MediaForge und Synapse sind hier absichtlich nicht
-vorgegeben. Du findest echte IDs über die Diagnose-Kachel oder mit:
-  pm list packages | grep -Ei 'media|synapse|buch'
+Wichtig: Die Paket-ID von MediaForge ist hier absichtlich nicht vorgegeben.
+Du findest echte IDs über die Diagnose-Kachel oder mit:
+  pm list packages | grep -Ei 'media|buch'
+
+Synapse befindet sich noch in Entwicklung und ist deshalb noch keine Widget-Kachel.
 
 Wenn Android-Shared-Storage noch nicht eingebunden ist:
   termux-setup-storage
@@ -164,7 +165,7 @@ SICHERHEIT UND GRENZEN
 - Vorhandene Blender-/Soulmonsters-Skripte werden gesucht und wiederverwendet.
 - Nicht erkannte Apps erhalten keine erfundenen Paket-IDs oder Pfade.
 - Der lokale HTML-Server bindet nur an 127.0.0.1.
-- Der Hub installiert weder Blender noch MediaForge, BuchWerkstatt, Synapse
+- Der Hub installiert weder Blender noch MediaForge, BuchWerkstatt
   noch Termux:Widget selbst.
 - Eine nicht installierte App oder nicht vorhandene HTML-Datei wird als
   fehlend gemeldet; der Hub erzeugt keine falschen Erfolgsmeldungen.
