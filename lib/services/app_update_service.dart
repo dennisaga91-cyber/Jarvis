@@ -15,10 +15,10 @@ class JarvisUpdateService {
     http.Client? client,
     Future<Directory> Function()? temporaryDirectoryProvider,
     int maxApkBytes = _maximumApkBytes,
-  })  : _client = client ?? http.Client(),
-        _temporaryDirectoryProvider =
-            temporaryDirectoryProvider ?? getTemporaryDirectory,
-        _maxApkBytes = maxApkBytes {
+  }) : _client = client ?? http.Client(),
+       _temporaryDirectoryProvider =
+           temporaryDirectoryProvider ?? getTemporaryDirectory,
+       _maxApkBytes = maxApkBytes {
     if (maxApkBytes <= 0 || maxApkBytes > _maximumApkBytes) {
       throw ArgumentError.value(
         maxApkBytes,
@@ -33,8 +33,9 @@ class JarvisUpdateService {
   static const String _repository = 'dennisaga91-cyber/Jarvis';
   static const String _releasesApi =
       'https://api.github.com/repos/$_repository/releases?per_page=100';
-  static const MethodChannel _updateChannel =
-      MethodChannel('com.privateagent/updates');
+  static const MethodChannel _updateChannel = MethodChannel(
+    'com.privateagent/updates',
+  );
 
   final http.Client _client;
   final Future<Directory> Function() _temporaryDirectoryProvider;
@@ -60,8 +61,7 @@ class JarvisUpdateService {
       versionName: raw['versionName']?.toString() ?? '',
       versionCode: (raw['versionCode'] as num?)?.toInt() ?? 0,
       signerSha256: signers,
-      canRequestInstallPackages:
-          raw['canRequestInstallPackages'] == true,
+      canRequestInstallPackages: raw['canRequestInstallPackages'] == true,
     );
   }
 
@@ -72,7 +72,8 @@ class JarvisUpdateService {
       return JarvisUpdateCheckResult(
         installed: installed,
         update: null,
-        message: 'Diese Installation ist eine Preview-Version '
+        message:
+            'Diese Installation ist eine Preview-Version '
             '(${installed.packageName}). Sie kann nicht als Stable-Update '
             'aktualisiert werden. Installiere zuerst das erste Stable-Release.',
       );
@@ -92,7 +93,8 @@ class JarvisUpdateService {
       return JarvisUpdateCheckResult(
         installed: installed,
         update: null,
-        message: 'Es wurde noch kein offizielles Stable-Release veröffentlicht.',
+        message:
+            'Es wurde noch kein offizielles Stable-Release veröffentlicht.',
       );
     }
     if (response.statusCode != 200) {
@@ -105,8 +107,9 @@ class JarvisUpdateService {
     Map<String, dynamic>? release;
     for (final candidate in decodedReleases.whereType<Map<String, dynamic>>()) {
       if (candidate['prerelease'] != true &&
-          RegExp(r'^v\d+\.\d+\.\d+$')
-              .hasMatch(candidate['tag_name']?.toString() ?? '')) {
+          RegExp(
+            r'^v\d+\.\d+\.\d+$',
+          ).hasMatch(candidate['tag_name']?.toString() ?? '')) {
         release = candidate;
         break;
       }
@@ -115,7 +118,8 @@ class JarvisUpdateService {
       return JarvisUpdateCheckResult(
         installed: installed,
         update: null,
-        message: 'Es wurde noch kein offizielles Stable-Release veröffentlicht.',
+        message:
+            'Es wurde noch kein offizielles Stable-Release veröffentlicht.',
       );
     }
     final assets = release['assets'];
@@ -156,8 +160,7 @@ class JarvisUpdateService {
       manifestResponse.body,
       'JARVIS Update-Manifest',
     );
-    if (manifest['schemaVersion'] is! int ||
-        manifest['schemaVersion'] != 1) {
+    if (manifest['schemaVersion'] is! int || manifest['schemaVersion'] != 1) {
       throw const JarvisUpdateException(
         'Die Version des Update-Manifests wird nicht unterstützt.',
       );
@@ -182,8 +185,7 @@ class JarvisUpdateService {
     final changelog = manifest['changelog']?.toString() ?? '';
 
     if (versionCode <= 0 ||
-        !RegExp(r'^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$')
-            .hasMatch(versionName) ||
+        !RegExp(r'^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$').hasMatch(versionName) ||
         tagName != 'v$versionName' ||
         apkName != 'JARVIS-$versionName-$versionCode.apk' ||
         !RegExp(r'^[a-f0-9]{64}$').hasMatch(apkSha256) ||
@@ -230,7 +232,8 @@ class JarvisUpdateService {
       return JarvisUpdateCheckResult(
         installed: installed,
         update: null,
-        message: 'JARVIS ist aktuell (${installed.versionName}, '
+        message:
+            'JARVIS ist aktuell (${installed.versionName}, '
             'Build ${installed.versionCode}).',
       );
     }
@@ -322,9 +325,7 @@ class JarvisUpdateService {
         );
       }
 
-      final actualSha256 = (await sha256
-              .bind(partialFile.openRead())
-              .first)
+      final actualSha256 = (await sha256.bind(partialFile.openRead()).first)
           .toString()
           .toLowerCase();
       if (actualSha256 != update.apkSha256) {
@@ -364,7 +365,8 @@ class JarvisUpdateService {
   }
 
   Future<void> _cleanIncompleteDownloads([Directory? updateDirectory]) async {
-    final directory = updateDirectory ??
+    final directory =
+        updateDirectory ??
         Directory(
           '${(await _temporaryDirectoryProvider()).path}'
           '${Platform.pathSeparator}jarvis-updates',
@@ -382,8 +384,8 @@ class JarvisUpdateService {
     JarvisUpdateInfo update,
     InstalledJarvisInfo current,
   ) {
-    final sameSigners = current.signerSha256.length ==
-            update.installedSignerSha256.length &&
+    final sameSigners =
+        current.signerSha256.length == update.installedSignerSha256.length &&
         current.signerSha256.containsAll(update.installedSignerSha256);
     if (current.packageName != stablePackageName ||
         current.packageName != update.packageName ||
