@@ -782,6 +782,109 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        // Safe in-app updater: Android still presents the system package installer
+        // and requires the user to confirm installation.
+        val updateChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.privateagent/app_update"
+        )
+        updateChannel.setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "getAppInfo" -> {
+                        val info = packageManager.getPackageInfo(packageName, 0)
+                        result.success(
+                            mapOf(
+                                "packageName" to packageName,
+                                "versionName" to (info.versionName ?: ""),
+                                "versionCode" to info.longVersionCode,
+                                "canInstallPackages" to packageManager.canRequestPackageInstalls()
+                            )
+                        )
+                    }
+                    "canInstallPackages" -> {
+                        result.success(packageManager.canRequestPackageInstalls())
+                    }
+                    "openInstallPermissionSettings" -> {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName")
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(intent)
+                        result.success(true)
+                    }
+                    "verifyApkAndInstall" -> {
+                        val rawPath = call.argument<String>("path")
+                            ?: throw IllegalArgumentException("APK path is missing.")
+                        val expectedSha256 = call.argument<String>("sha256")
+                            ?.trim()
+                            ?.lowercase()
+                            ?: throw IllegalArgumentException("Expected SHA-256 is missing.")
+                        require(expectedSha256.matches(Regex("[a-f0-9]{64}"))) {
+                            "Invalid SHA-256 value."
+                        }
+                        if (!packageManager.canRequestPackageInstalls()) {
+                            throw SecurityException(
+                                "Android has not granted JARVIS permission to request package installations."
+                            )
+                        }
+
+                        val updatesDirectory = File(cacheDir, "updates").canonicalFile
+                        val apkFile = File(rawPath).canonicalFile
+                        require(
+                            apkFile.path.startsWith(updatesDirectory.path + File.separator) &&
+                                apkFile.isFile &&
+                                apkFile.extension.equals("apk", ignoreCase = true)
+                        ) {
+                            "The APK must be stored in JARVIS' private update cache."
+                        }
+
+                        val digest = java.security.MessageDigest.getInstance("SHA-256")
+                        apkFile.inputStream().use { input ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                digest.update(buffer, 0, count)
+                            }
+                        }
+                        val actualSha256 = digest.digest().joinToString("") {
+                            "%02x".format(it)
+                        }
+                        if (actualSha256 != expectedSha256) {
+                            apkFile.delete()
+                            throw SecurityException(
+                                "APK integrity check failed. The downloaded file was deleted."
+                            )
+                        }
+
+                        val contentUri = FileProvider.getUriForFile(
+                            this,
+                            "$packageName.fileprovider",
+                            apkFile
+                        )
+                        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(
+                                contentUri,
+                                "application/vnd.android.package-archive"
+                            )
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(installIntent)
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (error: Exception) {
+                result.error(
+                    "APP_UPDATE_ERROR",
+                    error.message ?: "The app update operation failed.",
+                    null
+                )
+            }
+        }
+
         // Native Continuous Speech Channel
         val sChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, speechChannelName)
         speechChannel = sChannel
