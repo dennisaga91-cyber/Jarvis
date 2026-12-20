@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/ai_service.dart';
+import '../../services/app_update_service.dart';
 import '../../services/personality_service.dart';
 import '../../services/settings_service.dart';
 import '../../services/telegram_service.dart';
@@ -23,6 +24,12 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final _settings = SettingsService.instance;
   final _telegram = TelegramService.instance;
+  late final JarvisAppUpdateService _appUpdater;
+
+  bool _appUpdateChecking = false;
+  bool _appUpdateDownloading = false;
+  JarvisUpdateCheck? _availableAppUpdate;
+  String? _appUpdateStatus;
 
   late final TextEditingController _baseUrlController;
   late final TextEditingController _apiKeyController;
@@ -51,6 +58,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
+    _appUpdater = JarvisAppUpdateService();
     _baseUrlController = TextEditingController(text: _settings.baseUrl);
     _apiKeyController = TextEditingController(text: _settings.apiKey);
     _modelController = TextEditingController(text: _settings.model);
@@ -117,6 +125,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   void dispose() {
+    _appUpdater.close();
     unawaited(_onDeviceProgressSubscription?.cancel());
     _settings.removeListener(_onSettingsChanged);
     _telegram.removeListener(_onTelegramChanged);
@@ -286,6 +295,60 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GiB';
     }
     return '${(bytes / (1024 * 1024)).toStringAsFixed(0)} MiB';
+  }
+
+  Future<void> _checkForAppUpdates() async {
+    if (_appUpdateChecking || _appUpdateDownloading) return;
+    setState(() {
+      _appUpdateChecking = true;
+      _appUpdateStatus = 'Suche nach einer stabilen JARVIS-Version …';
+      _availableAppUpdate = null;
+    });
+    try {
+      final result = await _appUpdater.checkForUpdate();
+      if (!mounted) return;
+      setState(() {
+        _availableAppUpdate = result?.updateAvailable == true ? result : null;
+        _appUpdateStatus = result == null
+            ? 'Noch wurde kein stabiles JARVIS-Release veröffentlicht.'
+            : result.updateAvailable
+                ? 'Version ${result.manifest.versionName} ist verfügbar.'
+                : 'Du verwendest bereits die aktuelle Version ${result.installed.versionName}.';
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() => _appUpdateStatus = 'Update-Prüfung fehlgeschlagen: $error');
+      }
+    } finally {
+      if (mounted) setState(() => _appUpdateChecking = false);
+    }
+  }
+
+  Future<void> _downloadAndInstallAppUpdate() async {
+    final update = _availableAppUpdate;
+    if (update == null || _appUpdateDownloading) return;
+    setState(() {
+      _appUpdateDownloading = true;
+      _appUpdateStatus = 'APK wird heruntergeladen und geprüft …';
+    });
+    try {
+      await _appUpdater.downloadAndInstall(update);
+      if (!mounted) return;
+      setState(() {
+        _appUpdateStatus =
+            'Die geprüfte APK wurde an Android übergeben. Bitte bestätige die Installation im Systemdialog.';
+      });
+    } on InstallPermissionRequiredException catch (error) {
+      if (mounted) {
+        setState(() => _appUpdateStatus = error.toString());
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _appUpdateStatus = 'Update konnte nicht installiert werden: $error');
+      }
+    } finally {
+      if (mounted) setState(() => _appUpdateDownloading = false);
+    }
   }
 
   void _onTelegramChanged() {
@@ -532,10 +595,116 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   color: const Color(0xFFF472B6),
                 ),
                 _appearanceCard(),
+                const SizedBox(height: 22),
+                _sectionHeader(
+                  icon: Icons.system_update_alt_rounded,
+                  title: 'JARVIS App Updates',
+                  color: const Color(0xFF34D399),
+                ),
+                _appUpdateCard(),
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _appUpdateCard() {
+    final update = _availableAppUpdate;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.verified_user_outlined, color: Color(0xFF34D399)),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Sichere Versionsprüfung',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'JARVIS prüft öffentliche GitHub-Releases, lädt die vollständige APK '
+              'herunter und kontrolliert deren SHA-256-Prüfsumme. Android zeigt '
+              'anschließend den Installationsdialog. Deine App-Daten bleiben bei '
+              'gleicher Paket-ID und gleichem Release-Schlüssel erhalten.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (update != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Verfügbar: ${update.manifest.versionName} (Build ${update.manifest.versionCode})',
+                style: const TextStyle(
+                  color: Color(0xFF34D399),
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              if (update.manifest.releaseNotes.trim().isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(update.manifest.releaseNotes),
+              ],
+            ],
+            if (_appUpdateStatus != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _appUpdateStatus!,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: _appUpdateStatus!.contains('fehlgeschlagen') ||
+                          _appUpdateStatus!.contains('nicht installiert')
+                      ? Theme.of(context).colorScheme.error
+                      : Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _appUpdateChecking || _appUpdateDownloading
+                      ? null
+                      : _checkForAppUpdates,
+                  icon: _appUpdateChecking
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text(_appUpdateChecking ? 'Prüfe …' : 'Nach Updates suchen'),
+                ),
+                if (update != null)
+                  FilledButton.icon(
+                    onPressed: _appUpdateChecking || _appUpdateDownloading
+                        ? null
+                        : _downloadAndInstallAppUpdate,
+                    icon: _appUpdateDownloading
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2)
+                        )
+                        : const Icon(Icons.download_rounded, size: 18),
+                    label: Text(
+                      _appUpdateDownloading
+                          ? 'Lade herunter …'
+                          : 'Herunterladen und installieren',
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
