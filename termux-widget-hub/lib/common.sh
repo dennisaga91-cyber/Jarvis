@@ -189,12 +189,15 @@ wh_launch_jarvis_app() {
     return $?
   fi
 
-  wh_detect_package 'jarvis|private.?agent'
-  local result=$?
-  if [[ "$result" -eq 1 ]]; then
-    wh_error "JARVIS ist noch nicht installiert. Installiere zuerst eine Preview- oder Stable-APK."
+  if wh_detect_package 'jarvis|private.?agent'; then
+    return 0
+  else
+    local result=$?
+    if [[ "$result" -eq 1 ]]; then
+      wh_error "JARVIS ist noch nicht installiert. Installiere zuerst eine Preview- oder Stable-APK."
+    fi
+    return "$result"
   fi
-  return "$result"
 }
 
 wh_find_html() {
