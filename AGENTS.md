@@ -14,6 +14,15 @@ These rules apply to every coding agent working in this repository, including Gi
 - The local model is downloaded separately into app-private storage. It is not bundled into the APK.
 - Cloud AI providers are optional. Paid API requests require explicit provider-specific consent.
 
+## Actual development devices and host environment
+
+- The owner currently has no Windows PC or other desktop PC. Never make a PC, PowerShell, WinGet, Windows-only application, or desktop SDK a prerequisite.
+- The Samsung Galaxy S25 is the primary development and test device. Termux is installed and Debian/Ubuntu userlands have previously been set up through proot-distro. Before giving environment-specific commands, inspect which distribution is installed and active; do not assume the native Termux shell is a glibc Linux system.
+- The Lenovo IdeaTab 11 is a secondary Android device. A Linux distribution is not currently configured there; do not assume Debian, Ubuntu, or a local build toolchain exists on the tablet.
+- Prefer GitHub web interfaces and GitHub Actions for repository work, analysis, tests, and reproducible Android APK builds. A browser's desktop-site mode improves the web UI but does not provide a desktop operating system or local build tools.
+- Install a Linux environment or SDK on the Lenovo only when a specific task requires it. Do not install large toolchains speculatively.
+- For Copilot CLI on the S25, use a verified Debian/Ubuntu proot environment only after checking ARM64, glibc, and OpenSSL prerequisites. Native Android/Termux execution is not an officially supported target and must not be assumed to work.
+
 ## Workflow: keep the collaboration short
 
 1. Work on one clearly scoped task at a time.
