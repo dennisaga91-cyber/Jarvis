@@ -6,6 +6,8 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -33,6 +35,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.core.content.FileProvider
 import java.security.KeyStore
+import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -153,6 +156,158 @@ class MainActivity : FlutterActivity() {
             GCMParameterSpec(128, iv)
         )
         return String(cipher.doFinal(encrypted), Charsets.UTF_8)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getPackageInfoForUpdate(packageId: String): PackageInfo {
+        val flags = if (Build.VERSION.SDK_INT >= 28) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        return if (Build.VERSION.SDK_INT >= 33) {
+            packageManager.getPackageInfo(
+                packageId,
+                PackageManager.PackageInfoFlags.of(flags.toLong())
+            )
+        } else {
+            packageManager.getPackageInfo(packageId, flags)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getPackageArchiveInfoForUpdate(apkPath: String): PackageInfo? {
+        val flags = if (Build.VERSION.SDK_INT >= 28) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        return if (Build.VERSION.SDK_INT >= 33) {
+            packageManager.getPackageArchiveInfo(
+                apkPath,
+                PackageManager.PackageInfoFlags.of(flags.toLong())
+            )
+        } else {
+            packageManager.getPackageArchiveInfo(apkPath, flags)
+        }
+    }
+
+    private fun packageVersionCode(info: PackageInfo): Long =
+        if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+
+    @Suppress("DEPRECATION")
+    private fun signerCertificateSha256(info: PackageInfo): Set<String> {
+        val signatures = if (Build.VERSION.SDK_INT >= 28) {
+            info.signingInfo?.apkContentsSigners?.toList().orEmpty()
+        } else {
+            info.signatures?.toList().orEmpty()
+        }
+        return signatures.map { signature ->
+            MessageDigest.getInstance("SHA-256")
+                .digest(signature.toByteArray())
+                .joinToString("") { byte -> "%02x".format(byte) }
+        }.toSet()
+    }
+
+    private fun updatePackageInfo(): Map<String, Any> {
+        val info = getPackageInfoForUpdate(packageName)
+        return mapOf(
+            "packageName" to packageName,
+            "versionName" to (info.versionName ?: ""),
+            "versionCode" to packageVersionCode(info),
+            "signerSha256" to signerCertificateSha256(info).sorted(),
+            "canRequestInstallPackages" to (
+                Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()
+            )
+        )
+    }
+
+    private fun installVerifiedUpdate(arguments: Map<*, *>): Map<String, String> {
+        val suppliedPath = arguments["path"]?.toString()
+            ?: throw IllegalArgumentException("The update APK path is missing.")
+        val expectedHash = arguments["sha256"]?.toString()?.lowercase().orEmpty()
+        val expectedPackage = arguments["packageName"]?.toString().orEmpty()
+        val expectedVersionCode = (arguments["versionCode"] as? Number)?.toLong()
+            ?: throw IllegalArgumentException("The update version code is missing.")
+        val expectedSigner = arguments["signerSha256"]?.toString()?.lowercase().orEmpty()
+
+        require(expectedHash.matches(Regex("^[a-f0-9]{64}$"))) {
+            "The update manifest contains an invalid SHA-256 checksum."
+        }
+        require(expectedPackage == packageName) {
+            "The update belongs to a different Android application package."
+        }
+        require(expectedSigner.matches(Regex("^[a-f0-9]{64}$"))) {
+            "The update manifest has no valid release-signature fingerprint."
+        }
+
+        val updateDirectory = File(cacheDir, "jarvis-updates").canonicalFile
+        val apkFile = File(suppliedPath).canonicalFile
+        require(apkFile.path.startsWith(updateDirectory.path + File.separator)) {
+            "The APK must be stored in JARVIS's private update cache."
+        }
+        require(apkFile.isFile && apkFile.length() > 0L) {
+            "The downloaded update APK is missing or empty."
+        }
+
+        val actualHash = MessageDigest.getInstance("SHA-256").let { digest ->
+            apkFile.inputStream().buffered().use { input ->
+                val buffer = ByteArray(1024 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            digest.digest().joinToString("") { byte -> "%02x".format(byte) }
+        }
+        require(actualHash == expectedHash) {
+            "The APK SHA-256 checksum does not match the release manifest."
+        }
+
+        val archiveInfo = getPackageArchiveInfoForUpdate(apkFile.absolutePath)
+            ?: throw IllegalStateException("Android could not read the downloaded APK.")
+        require(archiveInfo.packageName == packageName) {
+            "The downloaded APK has a different application ID."
+        }
+        require(packageVersionCode(archiveInfo) == expectedVersionCode) {
+            "The APK version does not match the release manifest."
+        }
+
+        val installedInfo = getPackageInfoForUpdate(packageName)
+        val installedSigners = signerCertificateSha256(installedInfo)
+        val updateSigners = signerCertificateSha256(archiveInfo)
+        require(installedSigners.isNotEmpty() && updateSigners.isNotEmpty()) {
+            "The installed app or update APK has no verifiable signing certificate."
+        }
+        require(installedSigners == updateSigners && updateSigners.contains(expectedSigner)) {
+            "The update is not signed with the same trusted key as the installed JARVIS app."
+        }
+        require(expectedVersionCode > packageVersionCode(installedInfo)) {
+            "This update is not newer than the installed JARVIS version."
+        }
+
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                )
+            )
+            return mapOf("status" to "permission_required")
+        }
+
+        val apkUri = FileProvider.getUriForFile(
+            this,
+            "$packageName.fileprovider",
+            apkFile
+        )
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(installIntent)
+        return mapOf("status" to "installer_launched")
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -779,6 +934,30 @@ class MainActivity : FlutterActivity() {
                 }
             } catch (error: Exception) {
                 result.error("SECURE_STORAGE_ERROR", error.message ?: "Secure storage operation failed.", null)
+            }
+        }
+
+        val updateChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.privateagent/updates"
+        )
+        updateChannel.setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "getAppInfo" -> result.success(updatePackageInfo())
+                    "installVerifiedApk" -> {
+                        val args = call.arguments as? Map<*, *>
+                            ?: throw IllegalArgumentException("Update installation arguments are missing.")
+                        result.success(installVerifiedUpdate(args))
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (error: Exception) {
+                result.error(
+                    "JARVIS_UPDATE_ERROR",
+                    error.message ?: "The verified update could not be installed.",
+                    null
+                )
             }
         }
 

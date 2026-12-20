@@ -4,7 +4,7 @@ on:
   push:
     branches: [master, main]
   pull_request:
-    branches: [master, main]
+    branches: [master, main, feature/modular-local-ai-runtimes]
   workflow_dispatch:
 
 permissions:
@@ -90,14 +90,14 @@ jobs:
       - name: Build universal Android APK
         id: apk
         if: ${{ !cancelled() && steps.pubget.outcome == 'success' }}
-        run: flutter build apk --release --no-pub
+        run: flutter build apk --release --flavor preview --no-pub
 
       - name: Upload APK artifact
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7.0.2
         with:
           name: Jarvis-Android-APK-${{ github.run_number }}
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: build/app/outputs/flutter-apk/app-preview-release.apk
           if-no-files-found: warn
           retention-days: 14
 

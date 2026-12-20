@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/ai_service.dart';
+import '../../widgets/app_update_card.dart';
 import '../../services/personality_service.dart';
 import '../../services/settings_service.dart';
 import '../../services/telegram_service.dart';
@@ -480,6 +481,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _secureStorageWarningCard(),
                   const SizedBox(height: 18),
                 ],
+                const AppUpdateCard(),
+                const SizedBox(height: 18),
                 _sectionHeader(
                   icon: Icons.psychology_rounded,
                   title: 'AI Intelligence Engine',
