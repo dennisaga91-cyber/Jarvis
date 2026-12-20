@@ -384,7 +384,7 @@ class OnDeviceAiManager(context: Context) :
                 // A stale/complete partial can make a server answer 416. A
                 // malformed or mismatched 206 range is equally unsafe to append.
                 val invalidResume = offset > 0L && (
-                    responseCode == HttpURLConnection.HTTP_REQUESTED_RANGE_NOT_SATISFIABLE ||
+                    responseCode == 416 ||
                         (responseCode == HttpURLConnection.HTTP_PARTIAL && rangeStart != offset)
                     )
                 if (invalidResume) {
