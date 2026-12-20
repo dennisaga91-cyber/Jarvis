@@ -9,6 +9,7 @@ Ein deutscher, modularer Start-Hub für Termux:Widget auf Android. Er bündelt L
 - Ubuntu
 - GitHub Copilot CLI
 - JARVIS Dev – Copilot mit eigener D-Bus-/GNOME-Keyring-Sitzung und gesperrten Shell- und Schreibwerkzeugen
+- JARVIS App – öffnet die installierte Android-App
 - Blender – ruft einen vorhandenen Benutzerstarter auf
 - Soulmonsters Studio – ruft einen vorhandenen Benutzerstarter auf
 - DSA Dashboard Hub – findet und öffnet die lokale HTML-App
