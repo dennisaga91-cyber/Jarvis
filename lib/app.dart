@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'generated/l10n/app_localizations.dart';
 
 import 'screens/home/home_screen.dart';
+import 'screens/onboarding/language_selection_screen.dart';
 import 'screens/onboarding/onboarding_screen.dart';
 import 'services/charging_telemetry_service.dart';
 import 'services/settings_service.dart';
@@ -65,14 +67,19 @@ class _PrivateAgentAppState extends State<PrivateAgentApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       navigatorKey: PrivateAgentApp.navigatorKey,
-      title: 'PrivateAgent',
+      title: 'J.A.R.V.I.S. – DSA Edition',
       debugShowCheckedModeBanner: false,
+      locale: Locale(_settings.appLanguage),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       themeMode: _settings.themeMode,
-      home: _settings.onboardingComplete
-          ? const HomeScreen()
-          : OnboardingScreen(onFinished: () => setState(() {})),
+      home: !_settings.languageSelectionComplete
+          ? const LanguageSelectionScreen()
+          : _settings.onboardingComplete
+              ? const HomeScreen()
+              : OnboardingScreen(onFinished: () => setState(() {})),
     );
   }
 }

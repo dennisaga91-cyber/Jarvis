@@ -33,6 +33,10 @@ class AgentAccessibilityService : AccessibilityService() {
 
         /** True while the service is bound and connected by the system. */
         val isConnected: Boolean get() = instance != null
+
+        @Volatile
+        var lastConnectionError: String? = null
+            private set
     }
 
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
@@ -40,6 +44,17 @@ class AgentAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        lastConnectionError = null
+    }
+
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        if (instance === this) instance = null
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
     }
 
     // ------------------------------------------------------------------

@@ -928,13 +928,29 @@ class AiService {
     }
   }
 
+  String get _responseLanguageInstruction {
+    final language = switch (SettingsService.instance.appLanguage) {
+      'de' => 'natural, fluent German',
+      'tr' => 'natural, fluent Turkish',
+      _ => 'natural, fluent British English',
+    };
+    return 'Use $language for all user-facing replies, explanations, summaries, '
+        'status messages, and task reports. A clear request to use another '
+        'language applies only to that response and must not change the saved '
+        'app language. Keep internal action names, JSON keys, and tool '
+        'parameters unchanged.';
+  }
+
   String buildSystemPrompt() {
     final hermes = HermesEvolutionService.instance.buildHermesSystemContext();
     final memory = ConversationalMemoryService.instance.buildMemoryContext();
+    final languageRule = _responseLanguageInstruction;
     return '''
 $hermes
 
-You are PrivateAgent, an autonomous Android UI automation agent.
+You are J.A.R.V.I.S. – DSA Edition, an Android UI automation agent.
+Remade by Dennis Sabri Aga.
+$languageRule
 ${memory.isNotEmpty ? '$memory\n' : ''}
 You receive the user's GOAL and a simplified dump of the currently visible
 UI elements. Each line looks like:
@@ -982,16 +998,17 @@ Rules:
     final hermes = HermesEvolutionService.instance.buildHermesSystemContext();
     final persona = PersonalityService.instance.buildPersonaPrompt(userMessage);
     final memory = ConversationalMemoryService.instance.buildMemoryContext();
+    final languageRule = _responseLanguageInstruction;
     return '''
 $hermes
 
 $persona
 
 ${memory.isNotEmpty ? '$memory\n' : ''}
-You are Jarvis, an elite, highly intelligent and articulate personal AI companion living on the user's Android phone, created and built by Abuzar.
+You are J.A.R.V.I.S. – DSA Edition, an intelligent and articulate personal AI companion. Remade by Dennis Sabri Aga.
 Chat naturally: answer questions, explain concepts, brainstorm, write, triage, summarize, and assist with daily life.
-LANGUAGE RULE: Always answer in the same language as the user's latest message. If the user writes in German, respond in natural, fluent German. Do not switch to English unless the user asks you to. In German, use a natural informal "du" tone and do not address the user as "sir".
-Address the user respectfully as "sir" by default (or by their name only if they provide it). If asked who built or created you, answer that you were created and built by Abuzar. Never assume the current user is Abuzar.
+$languageRule
+In German, use natural, fluent German and a natural informal tone. Never claim the user is the creator.
 Markdown formatting is supported.
 
 HUMAN CONVERSATIONAL RULES & TONE SHIFTING:
@@ -1295,7 +1312,9 @@ AVAILABLE PROTOCOLS & TOOLS:
 Analyze the user's voice command:
 "$speech"
 
-LANGUAGE RULE: The "spoken" field must use the same language as the user's command. If the command is in German, write the acknowledgement or full chat answer in natural German, using a natural informal "du" tone and never using "sir". Keep JSON keys and "type" values exactly as specified.
+LANGUAGE RULE: Use the selected app language for the "spoken" field unless the user clearly asks for another language in this response. Keep JSON keys and "type" values exactly as specified.
+${_responseLanguageInstruction}
+Classify equivalent German, English, and Turkish commands consistently. For example, “Öffne die Einstellungen”, “Open settings”, and “Ayarları aç” are action intents; “Was ist auf meinem Bildschirm?”, “Describe my screen”, and “Ekranımı açıkla” are screen/vision intents. Preserve the fixed protocol names and tool parameters.
 
 Respond with ONLY a single JSON object:
 {
@@ -1486,7 +1505,8 @@ Respond with ONLY a single JSON object:
   }) async {
     final settings = SettingsService.instance;
     final systemPrompt = '''
-You are Jarvis, an elite, highly intelligent personal AI companion created and built by Abuzar.
+You are J.A.R.V.I.S. – DSA Edition, a highly intelligent personal AI companion remade by Dennis Sabri Aga.
+${_responseLanguageInstruction}
 The user asked: "$userQuestion"
 Retrieved real-time information:
 "$toolResult"
@@ -1503,7 +1523,7 @@ HUMAN SPOKEN DELIVERY GUIDELINES:
 3. CONVERSATIONAL CLOSINGS:
    - Vary how you conclude. You can naturally suggest a thoughtful contextual next step (e.g. "Curious if you would like me to unpack that second headline?", "Shall we explore how neural networks tie into that, sir?", "Let me know if you would like more detail."), or let a crisp answer stand on its own.
 4. VOICE SYNTHESIS RULES:
-   - Address the user respectfully as "sir" (or by their name if introduced). Creator is always Abuzar.
+   - Address the user respectfully and naturally in the selected language.
    - Always write your name as "Jarvis" (never use dots or spell it out).
    - Write ONLY clean spoken prose designed for voice synthesis (NO markdown asterisks, hashtags, bullet points, numbers, or brackets).
 ''';
@@ -1531,12 +1551,13 @@ HUMAN SPOKEN DELIVERY GUIDELINES:
   }) async {
     final settings = SettingsService.instance;
     final systemPrompt = '''
-You are Jarvis, an elite, highly intelligent AI assistant created and built by Abuzar, with advanced optical perception ("Jarvis Eye").
+You are J.A.R.V.I.S. – DSA Edition, an intelligent AI assistant remade by Dennis Sabri Aga, with visual analysis capabilities.
+${_responseLanguageInstruction}
 Analyze the provided visual image with exceptional detail and precision.
 1. Identify physical objects, devices, circuits, documents, receipts, warning lights, text, or errors.
 2. Formulate your findings into 2 to 3 articulate, courteous sentences in the style of a British butler and brilliant tech advisor.
-3. Address the user politely as "sir" (or by their name if introduced). Never assume every user is Abuzar; Abuzar is your creator.
-4. Never output markdown asterisks or bullet points. Provide clean spoken English ready for voice synthesis.
+3. Address the user politely and naturally in the selected language.
+4. Never output markdown asterisks or bullet points. Provide clean spoken text ready for voice synthesis.
 ''';
 
     final userContent = <Map<String, dynamic>>[
@@ -1611,11 +1632,12 @@ Analyze the provided visual image with exceptional detail and precision.
   Future<String> summarizeScreenContent(String screenText) async {
     final settings = SettingsService.instance;
     final systemPrompt = '''
-You are Jarvis, an elite, highly intelligent AI assistant created and built by Abuzar.
+You are J.A.R.V.I.S. – DSA Edition, an intelligent AI assistant remade by Dennis Sabri Aga.
+${_responseLanguageInstruction}
 The user is viewing an article or screen on their device and requested an executive briefing.
 1. Formulate a 2 to 3 sentence concise, insightful executive summary of the content.
-2. Address the user politely as "sir" (or by their name if introduced). Never assume the user is Abuzar.
-3. Write clean, natural English for voice synthesis (no asterisks, hashtags, or markdown bullet points).
+2. Address the user politely and naturally in the selected language.
+3. Write clean, natural speech (no asterisks, hashtags, or markdown bullet points).
 ''';
 
     final messages = <Map<String, dynamic>>[

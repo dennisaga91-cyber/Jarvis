@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">J.A.R.V.I.S. – DSA Edition</string>
+    <string name="accessibility_service_label">J.A.R.V.I.S. Bildschirmsteuerung</string>
+    <string name="accessibility_service_description">J.A.R.V.I.S. verwendet diesen Dienst nur, wenn du eine Bildschirmaufgabe startest. Er kann sichtbare Bildschirminhalte lesen und Tippen, Wischen, Scrollen und Texteingaben ausführen. Bildschirminhalte bleiben auf deinem Gerät, außer sie werden an den von dir eingerichteten KI-Anbieter gesendet. Du kannst den Dienst jederzeit deaktivieren.</string>
+    <string name="notification_listener_label">J.A.R.V.I.S. Benachrichtigungszugriff</string>
+</resources>

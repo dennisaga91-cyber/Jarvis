@@ -276,6 +276,17 @@ class _PermissionsScreenState extends State<PermissionsScreen>
                       fontSize: 11.5,
                     ),
                   ),
+                  if (p.statusDetails != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      p.statusDetails!,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: p.isGranted
+                            ? Colors.green
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                   if (!p.isGranted) ...[
                     const SizedBox(height: 8),
                     Align(

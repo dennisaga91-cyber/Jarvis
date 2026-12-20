@@ -2,6 +2,41 @@ import 'package:flutter/services.dart';
 
 import '../models/screen_node.dart';
 
+/// Separate states of the Android accessibility service: registered in the
+/// APK, enabled by the user, and actually connected by the system.
+class AccessibilityServiceStatus {
+  const AccessibilityServiceStatus({
+    required this.registered,
+    required this.enabled,
+    required this.connected,
+    required this.serviceName,
+    required this.checkedAt,
+    this.lastError,
+  });
+
+  final bool registered;
+  final bool enabled;
+  final bool connected;
+  final String serviceName;
+  final DateTime? checkedAt;
+  final String? lastError;
+
+  factory AccessibilityServiceStatus.fromMap(Map<String, dynamic> map) {
+    final timestamp = (map['checkedAt'] as num?)?.toInt();
+    return AccessibilityServiceStatus(
+      registered: map['registered'] == true,
+      enabled: map['enabled'] == true,
+      connected: map['connected'] == true,
+      serviceName:
+          map['serviceName']?.toString() ?? 'J.A.R.V.I.S. Screen Control',
+      checkedAt: timestamp == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(timestamp),
+      lastError: map['lastError']?.toString(),
+    );
+  }
+}
+
 /// Thin, safe wrapper around the `com.privateagent/accessibility`
 /// MethodChannel implemented by `MainActivity` / `AgentAccessibilityService`.
 ///
@@ -16,6 +51,22 @@ class ScreenAutomationService {
 
   List<ScreenNode> _lastNodes = const [];
 
+  Future<AccessibilityServiceStatus> getAccessibilityStatus() async {
+    try {
+      final map = await _channel.invokeMapMethod<String, dynamic>(
+        'getAccessibilityStatus',
+      );
+      return AccessibilityServiceStatus.fromMap(map ?? const {});
+    } on PlatformException catch (error) {
+      return AccessibilityServiceStatus.fromMap({
+        'lastError': error.code,
+        'checkedAt': DateTime.now().millisecondsSinceEpoch,
+      });
+    } on MissingPluginException {
+      return AccessibilityServiceStatus.fromMap(const {});
+    }
+  }
+
   /// Nodes from the most recent [dumpScreen] call (used to resolve
   /// `click_text` actions without re-dumping).
   List<ScreenNode> get lastNodes => _lastNodes;
@@ -25,12 +76,7 @@ class ScreenAutomationService {
   // ------------------------------------------------------------------
 
   Future<bool> isServiceEnabled() async {
-    try {
-      final result = await _channel.invokeMethod<bool>('isServiceEnabled');
-      return result ?? false;
-    } catch (_) {
-      return false;
-    }
+    return (await getAccessibilityStatus()).connected;
   }
 
   Future<void> openAccessibilitySettings() =>

@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'calendar_reminder_service.dart';
 import 'conversational_memory_service.dart';
 import 'hermes_evolution_service.dart';
+import 'personality_engine.dart';
+import 'settings_service.dart';
 import 'todo_service.dart';
 
 enum PersonalityArchetype {
@@ -74,6 +76,7 @@ class PersonalityService extends ChangeNotifier {
   Future<void> init() async {
     if (_initialized) return;
     _initialized = true;
+    await PersonalityEngine.instance.init();
     final prefs = await SharedPreferences.getInstance();
 
     final archStr = prefs.getString(_archetypeKey) ?? 'jarvis';
@@ -285,6 +288,11 @@ class PersonalityService extends ChangeNotifier {
       '- BANNED ROBOT PHRASES: Never say "Certainly, I can help you with that", "As an AI model", "Here is what you requested", or "At your service, sir. What would you like me to do?".\n'
       '- Conclude naturally. You may organically invite a follow-up ("Curious if you would like me to unpack that further?", "Shall we look into that, sir?") or let a clear explanation rest gracefully.',
     );
+
+    buffer.writeln(PersonalityEngine.instance.buildPrompt(
+      languageCode: SettingsService.instance.appLanguage,
+      userMessage: userMessage,
+    ));
 
     return buffer.toString().trim();
   }

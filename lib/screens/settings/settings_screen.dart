@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../generated/l10n/app_localizations.dart';
 import '../../services/ai_service.dart';
 import '../../widgets/app_update_card.dart';
 import '../../services/personality_service.dart';
@@ -11,6 +12,7 @@ import '../../services/telegram_service.dart';
 import '../../widgets/glass_widgets.dart';
 import 'jarvis_settings_screen.dart';
 import 'permissions_screen.dart';
+import 'system_diagnostics_screen.dart';
 
 /// Next-Generation Liquid Glass Settings Screen.
 /// Clean, executive grouped hierarchy with frosted glass translucency and modern controls.
@@ -416,6 +418,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context);
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(
@@ -483,6 +486,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
                 const AppUpdateCard(),
                 const SizedBox(height: 18),
+                _languageCard(context),
+                const SizedBox(height: 18),
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.monitor_heart_outlined),
+                    title: Text(strings.diagnosticsTitle),
+                    subtitle: Text(strings.diagnosticsSubtitle),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SystemDiagnosticsScreen(),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
                 _sectionHeader(
                   icon: Icons.psychology_rounded,
                   title: 'AI Intelligence Engine',
@@ -539,6 +558,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _languageCard(BuildContext context) {
+    final strings = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              strings.languageSettings,
+              style: theme.textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              strings.languageSettingsDescription,
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: _settings.appLanguage,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.language),
+              ),
+              items: const [
+                DropdownMenuItem(value: 'de', child: Text('🇩🇪 Deutsch')),
+                DropdownMenuItem(value: 'en', child: Text('🇬🇧 English')),
+                DropdownMenuItem(value: 'tr', child: Text('🇹🇷 Türkçe')),
+              ],
+              onChanged: (value) {
+                if (value != null) {
+                  _settings.setAppLanguage(value);
+                }
+              },
+            ),
+          ],
+        ),
       ),
     );
   }

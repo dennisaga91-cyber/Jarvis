@@ -55,6 +55,7 @@ class TaskExecutor extends ChangeNotifier {
   final List<TaskStep> _executedSteps = [];
   final List<String> _runLogLines = [];
   DateTime? _startedAt;
+  String? _terminalReason;
 
   bool get isRunning => state == ExecutorState.running;
   bool get isPaused => state == ExecutorState.paused;
@@ -285,6 +286,7 @@ class TaskExecutor extends ChangeNotifier {
     _usedSkillReplay = false;
     _executedSteps.clear();
     _runLogLines.clear();
+    _terminalReason = null;
     _recovery.reset();
     _startedAt = DateTime.now();
     logs.clear();
@@ -294,23 +296,24 @@ class TaskExecutor extends ChangeNotifier {
 
     TaskStatus status = TaskStatus.failed;
     try {
+      // Check screen-control readiness before asking for confirmation or
+      // consuming model work.
+      final accessibility = await _automation.getAccessibilityStatus();
+      if (!accessibility.connected) {
+        _terminalReason = _screenControlUnavailableMessage(
+          accessibility,
+          settings.appLanguage,
+        );
+        _log(ChatMessage.error(_terminalReason!));
+        return status;
+      }
+
       // All input channels pass through the same on-device confirmation gate.
       if (!await SecurityAlertService.instance.confirmAction(goal)) {
         status = TaskStatus.cancelled;
         _log(ChatMessage.system(
           'Sensitive action was not approved on this device. Execution stopped.',
         ));
-        return status;
-      }
-
-      // 1. Accessibility gate.
-      if (!await _automation.isServiceEnabled()) {
-        _log(
-          ChatMessage.error(
-            'Accessibility service is OFF. Enable "PrivateAgent Screen '
-            'Control" in system settings, then retry.',
-          ),
-        );
         return status;
       }
 
@@ -332,6 +335,7 @@ class TaskExecutor extends ChangeNotifier {
             await _skills.markReplayOutcome(skill.id, success: true);
             return status;
           }
+
           _log(
             ChatMessage.system(
               'Skill replay failed — falling back to AI planning.',
@@ -352,6 +356,49 @@ class TaskExecutor extends ChangeNotifier {
     } finally {
       await _finalize(goal, status, telegramChatId);
     }
+  }
+
+  String _screenControlUnavailableMessage(
+    AccessibilityServiceStatus status,
+    String language,
+  ) {
+    final state = !status.registered
+        ? 'missing'
+        : !status.enabled
+            ? 'disabled'
+            : 'disconnected';
+    final message = switch ((language, state)) {
+      ('en', 'missing') =>
+        'J.A.R.V.I.S. screen control is not registered in Android. Check the app installation and refresh permission status.',
+      ('en', 'disabled') =>
+        'Screen control is registered but disabled. Enable "${status.serviceName}" in Android Accessibility settings, return here, and check the status again.',
+      ('en', _) =>
+        'Android reports "${status.serviceName}" enabled, but the service is not connected. Refresh status; if it remains disconnected, toggle the service in Android settings or restart the app.',
+      ('tr', 'missing') =>
+        'J.A.R.V.I.S. ekran kontrolü Android tarafından kaydedilmemiş. Uygulama kurulumunu kontrol edip izin durumunu yenileyin.',
+      ('tr', 'disabled') =>
+        'Ekran kontrolü kayıtlı ancak devre dışı. Android Erişilebilirlik ayarlarında "${status.serviceName}" hizmetini etkinleştirin, buraya dönün ve durumu yeniden kontrol edin.',
+      ('tr', _) =>
+        'Android, "${status.serviceName}" hizmetinin etkin olduğunu ancak bağlanmadığını bildiriyor. Durumu yenileyin; sorun sürerse hizmeti Android ayarlarından kapatıp açın veya uygulamayı yeniden başlatın.',
+      (_, 'missing') =>
+        'J.A.R.V.I.S. ist nicht als Android-Bedienungshilfe registriert. Prüfe die App-Installation und aktualisiere den Berechtigungsstatus.',
+      (_, 'disabled') =>
+        'Die Bildschirmsteuerung ist registriert, aber deaktiviert. Aktiviere „${status.serviceName}“ in den Android-Bedienungshilfen, kehre zurück und prüfe den Status erneut.',
+      _ =>
+        'Android meldet „${status.serviceName}“ als aktiviert, aber der Dienst ist nicht verbunden. Aktualisiere den Status; falls das so bleibt, schalte den Dienst in Android aus und wieder ein oder starte die App neu.',
+    };
+    final error = status.lastError;
+    final chatAlternative = switch (language) {
+      'en' => 'Chat mode works without screen control.',
+      'tr' => 'Sohbet modu ekran kontrolü olmadan çalışır.',
+      _ => 'Der Chatmodus funktioniert ohne Bildschirmsteuerung.',
+    };
+    final errorLabel = switch (language) {
+      'de' => 'Letzter Fehler',
+      'tr' => 'Son hata',
+      _ => 'Last error',
+    };
+    return '$message${error == null || error.isEmpty ? '' : ' $errorLabel: $error'} $chatAlternative';
   }
 
   Future<TaskStatus> _aiLoop(String goal, SettingsService settings) async {
@@ -695,7 +742,7 @@ class TaskExecutor extends ChangeNotifier {
     }
     await _persistHistory();
 
-    final summary = switch (status) {
+    final summary = _terminalReason ?? switch (status) {
       TaskStatus.success => 'Task completed in $step step(s).',
       TaskStatus.cancelled => 'Task cancelled after $step step(s).',
       TaskStatus.failed => 'Task failed after $step step(s).',

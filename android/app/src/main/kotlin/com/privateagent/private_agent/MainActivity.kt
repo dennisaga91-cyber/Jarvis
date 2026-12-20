@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
 import android.content.Context
+import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInfo
@@ -23,10 +24,13 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.LocaleList
 import android.os.Process
 import android.os.StatFs
 import android.provider.MediaStore
 import android.provider.Settings
+import android.app.LocaleManager
+import android.view.accessibility.AccessibilityManager
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -65,6 +69,7 @@ class MainActivity : FlutterActivity() {
     private var onDeviceAiManager: OnDeviceAiManager? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private var recognitionIntent: Intent? = null
+    private var activeSpeechLocale = "de-DE"
     private var isContinuousListening = false
     private var isRestartPending = false
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -882,11 +887,42 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun getAccessibilityStatus(): Map<String, Any?> {
+        val component = ComponentName(this, AgentAccessibilityService::class.java)
+        val accessibilityManager =
+            getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+        val registered = accessibilityManager
+            .installedAccessibilityServiceList
+            .any { info ->
+                val serviceInfo = info.resolveInfo.serviceInfo
+                serviceInfo.packageName == packageName &&
+                    serviceInfo.name == AgentAccessibilityService::class.java.name
+            }
+        val enabledComponents = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ).orEmpty().split(':')
+        val enabled = Settings.Secure.getInt(
+            contentResolver,
+            Settings.Secure.ACCESSIBILITY_ENABLED,
+            0
+        ) == 1 && enabledComponents.any {
+            ComponentName.unflattenFromString(it) == component
+        }
+        return mapOf(
+            "registered" to registered,
+            "enabled" to enabled,
+            "connected" to AgentAccessibilityService.isConnected,
+            "serviceName" to getString(R.string.accessibility_service_label),
+            "checkedAt" to System.currentTimeMillis(),
+            "lastError" to AgentAccessibilityService.lastConnectionError
+        )
+    }
+
     private fun buildRecognitionIntent(): Intent {
         return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            // Prefer the phone's configured locale (e.g. de-DE on a German S25).
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault().toLanguageTag())
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, activeSpeechLocale)
             // Ask the installed recognition service to prefer offline language packs.
             // Android may ignore this when no compatible offline pack is installed.
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
@@ -904,6 +940,49 @@ class MainActivity : FlutterActivity() {
 
         onDeviceAiManager = OnDeviceAiManager(applicationContext).also {
             it.attach(flutterEngine.dartExecutor.binaryMessenger)
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.privateagent/locale"
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "setAppLocale") {
+                result.notImplemented()
+            } else {
+                val language = call.argument<String>("language")
+                val localeTag = when (language) {
+                    "de" -> "de"
+                    "en" -> "en-GB"
+                    "tr" -> "tr-TR"
+                    else -> null
+                }
+                if (localeTag == null) {
+                    result.error("INVALID_LOCALE", "Unsupported app language", null)
+                } else {
+                    activeSpeechLocale = when (localeTag) {
+                        "en-GB" -> "en-GB"
+                        "tr-TR" -> "tr-TR"
+                        else -> "de-DE"
+                    }
+                    if (isContinuousListening) {
+                        isContinuousListening = false
+                        mainHandler.removeCallbacks(restartRunnable)
+                        safeCancelAndDestroy()
+                        startNativeListening(continuous = true)
+                    }
+                    val appliedToSystem = if (
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    ) {
+                        getSystemService(LocaleManager::class.java)
+                            .applicationLocales =
+                            LocaleList.forLanguageTags(localeTag)
+                        true
+                    } else {
+                        false
+                    }
+                    result.success(appliedToSystem)
+                }
+            }
         }
 
         // Encrypt credential values with a non-exportable Android Keystore key.
@@ -969,6 +1048,11 @@ class MainActivity : FlutterActivity() {
                 "startListening" -> {
                     val continuous = call.argument<Boolean>("continuous") ?: true
                     val manual = call.argument<Boolean>("manual") ?: false
+                    activeSpeechLocale = when (call.argument<String>("locale")) {
+                        "en-GB" -> "en-GB"
+                        "tr-TR" -> "tr-TR"
+                        else -> "de-DE"
+                    }
                     startNativeListening(continuous, manual)
                     result.success(true)
                 }
@@ -1000,8 +1084,10 @@ class MainActivity : FlutterActivity() {
                 val service = AgentAccessibilityService.instance
                 when (call.method) {
                     "isServiceEnabled" -> result.success(
-                        AgentAccessibilityService.isConnected
+                        getAccessibilityStatus()["connected"] == true
                     )
+                    "getAccessibilityStatus" ->
+                        result.success(getAccessibilityStatus())
 
                     "openAccessibilitySettings" -> {
                         startActivity(
@@ -1047,6 +1133,7 @@ class MainActivity : FlutterActivity() {
                                     )
                                 }
                             }
+
                             if (messages.isEmpty()) {
                                 val notifs = InboxNotificationListenerService.getRecentSms()
                                 result.success(notifs)

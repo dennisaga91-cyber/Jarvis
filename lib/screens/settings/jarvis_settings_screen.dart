@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 
+import '../../generated/l10n/app_localizations.dart';
 import '../../services/app_usage_service.dart';
 import '../../services/commute_traffic_service.dart';
 import '../../services/conversational_memory_service.dart';
@@ -2381,6 +2382,112 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
                       ],
                     ),
                     const SizedBox(height: 8),
+                    Builder(builder: (context) {
+                      final l10n = AppLocalizations.of(context);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  initialValue: memory.activeProfileId,
+                                  isExpanded: true,
+                                  decoration: InputDecoration(
+                                    labelText: l10n.memoryProfile,
+                                    isDense: true,
+                                  ),
+                                  items: [
+                                    for (final e in memory.profiles.entries)
+                                      DropdownMenuItem(
+                                        value: e.key,
+                                        child: Text(e.value),
+                                      ),
+                                  ],
+                                  onChanged: (id) async {
+                                    if (id == null) return;
+                                    await memory.switchProfile(id);
+                                    setModalState(() {});
+                                    setState(() {});
+                                  },
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: l10n.memoryNewProfile,
+                                icon: const Icon(Icons.person_add_alt_1),
+                                onPressed: () async {
+                                  final name = await _askMemoryText(
+                                    context,
+                                    l10n.memoryProfileName,
+                                    '',
+                                  );
+                                  if (name == null || name.isEmpty) return;
+                                  final id = await memory.createProfile(name);
+                                  await memory.switchProfile(id);
+                                  setModalState(() {});
+                                  setState(() {});
+                                },
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          DropdownButtonFormField<int>(
+                            initialValue: const [0, 30, 90, 365]
+                                    .contains(memory.retentionDays)
+                                ? memory.retentionDays
+                                : 0,
+                            isExpanded: true,
+                            decoration: InputDecoration(
+                              labelText: l10n.memoryRetention,
+                              isDense: true,
+                            ),
+                            items: [
+                              DropdownMenuItem(
+                                value: 0,
+                                child: Text(l10n.memoryRetentionForever),
+                              ),
+                              for (final d in const [30, 90, 365])
+                                DropdownMenuItem(
+                                  value: d,
+                                  child: Text(l10n.memoryRetentionDays(d)),
+                                ),
+                            ],
+                            onChanged: (days) async {
+                              if (days == null) return;
+                              if (days > 0) {
+                                final ok = await showDialog<bool>(
+                                  context: context,
+                                  builder: (dctx) => AlertDialog(
+                                    content:
+                                        Text(l10n.memoryRetentionWarning(days)),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.of(dctx).pop(false),
+                                        child: Text(l10n.actionCancel),
+                                      ),
+                                      FilledButton(
+                                        onPressed: () =>
+                                            Navigator.of(dctx).pop(true),
+                                        child: Text(l10n.actionApply),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (ok != true) {
+                                  setModalState(() {});
+                                  return;
+                                }
+                              }
+                              await memory.setRetentionDays(days);
+                              setModalState(() {});
+                              setState(() {});
+                            },
+                          ),
+                        ],
+                      );
+                    }),
+                    const SizedBox(height: 8),
                     Row(
                       children: [
                         Expanded(
@@ -2431,13 +2538,35 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
                                     '${f.category} • ${f.createdAt.toString().split('.').first}',
                                     style: const TextStyle(fontSize: 11),
                                   ),
-                                  trailing: IconButton(
-                                    icon: const Icon(Icons.delete_outline, size: 18),
-                                    onPressed: () async {
-                                      await memory.deleteFact(f.id);
-                                      setModalState(() {});
-                                      setState(() {});
-                                    },
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        tooltip: AppLocalizations.of(context)
+                                            .memoryEditFact,
+                                        icon: const Icon(Icons.edit_outlined, size: 18),
+                                        onPressed: () async {
+                                          final text = await _askMemoryText(
+                                            context,
+                                            AppLocalizations.of(context)
+                                                .memoryEditFact,
+                                            f.fact,
+                                          );
+                                          if (text == null || text.isEmpty) return;
+                                          await memory.updateFact(f.id, text);
+                                          setModalState(() {});
+                                          setState(() {});
+                                        },
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.delete_outline, size: 18),
+                                        onPressed: () async {
+                                          await memory.deleteFact(f.id);
+                                          setModalState(() {});
+                                          setState(() {});
+                                        },
+                                      ),
+                                    ],
                                   ),
                                 );
                               },
@@ -2453,18 +2582,46 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
     );
   }
 
+  Future<String?> _askMemoryText(
+    BuildContext context,
+    String title,
+    String initial,
+  ) {
+    final controller = TextEditingController(text: initial);
+    final l10n = AppLocalizations.of(context);
+    return showDialog<String>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: Text(title),
+        content: TextField(controller: controller, autofocus: true, maxLines: null),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dctx).pop(),
+            child: Text(l10n.actionCancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dctx).pop(controller.text.trim()),
+            child: Text(l10n.actionSave),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _confirmWipeMemory() {
+    final l10n = AppLocalizations.of(context);
+    final profile = ConversationalMemoryService.instance.profiles[
+            ConversationalMemoryService.instance.activeProfileId] ??
+        '';
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Wipe All Memory?'),
-        content: const Text(
-          'This will permanently delete all cross-session dialogue history, learned preferences, and stored facts. This action cannot be undone.',
-        ),
+        title: Text(l10n.memoryWipeTitle(profile)),
+        content: Text(l10n.memoryWipeBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
+            child: Text(l10n.actionCancel),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -2475,12 +2632,12 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
               await ConversationalMemoryService.instance.wipeAll();
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('All memory wiped successfully.')),
+                  SnackBar(content: Text(l10n.memoryWipeDone)),
                 );
                 setState(() {});
               }
             },
-            child: const Text('Wipe All'),
+            child: Text(l10n.memoryWipeAction),
           ),
         ],
       ),

@@ -78,6 +78,9 @@ jobs:
         id: pubget
         run: flutter pub get
 
+      - name: Generate Flutter localizations
+        run: flutter gen-l10n
+
       - name: Format changed Dart files
         id: dart-format
         shell: bash

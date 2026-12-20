@@ -593,7 +593,7 @@ class JarvisService extends ChangeNotifier {
       manual: manual,
       onResult: (words, isFinal, candidates) {
         _lastUserSpeech = words;
-        debugPrint('[JarvisService] Heard: "$words" (candidates: $candidates, isFinal: $isFinal, isAwake: $_isAwake)');
+        debugPrint('[JarvisService] Speech event (candidates: $candidates, isFinal: $isFinal, isAwake: $_isAwake)');
 
         // Immediate wake detection on partial speech stream
         if (_shouldListenContinuously && !_isAwake) {
@@ -682,7 +682,7 @@ class JarvisService extends ChangeNotifier {
     _isInFollowUp = false;
 
     _lastUserSpeech = '';
-    debugPrint('[JarvisService] _handleSpeechResult: "$trimmed" (candidates: $candidates, isAwake: $_isAwake)');
+    debugPrint('[JarvisService] _handleSpeechResult (candidates: $candidates, isAwake: $_isAwake)');
 
     // Proactive conversational confirmation check:
     // If Jarvis just asked a proactive question (e.g. "It's night time, sir. Should I turn on the night mode?"),
@@ -696,7 +696,7 @@ class JarvisService extends ChangeNotifier {
       final isAffirmative = isAffirmativeResponse(answer);
       final isNegative = isNegativeResponse(answer);
 
-      debugPrint('[JarvisService] Proactive response: "$answer" (yes: $isAffirmative, no: $isNegative)');
+      debugPrint('[JarvisService] Proactive response classified (yes: $isAffirmative, no: $isNegative)');
 
       if (isAffirmative) {
         _wakeUp();

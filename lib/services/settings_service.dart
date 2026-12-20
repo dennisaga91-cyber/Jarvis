@@ -52,6 +52,7 @@ class SettingsService extends ChangeNotifier {
 
   SharedPreferences? _prefs;
   static const MethodChannel _secureStorageChannel = MethodChannel('com.privateagent/security');
+  static const MethodChannel _localeChannel = MethodChannel('com.privateagent/locale');
   final Map<String, String> _secureSecrets = <String, String>{};
   bool _secureStorageReady = true;
   String? _secureStorageError;
@@ -72,6 +73,19 @@ class SettingsService extends ChangeNotifier {
 
   Future<void> init() async {
     _prefs ??= await SharedPreferences.getInstance();
+
+    // Keep existing installations out of first-run setup while prompting new
+    // installs to select a language before onboarding begins.
+    if (_prefs?.getBool('language_selection_complete') == null) {
+      await _prefs?.setBool(
+        'language_selection_complete',
+        _prefs?.getBool('onboarding_complete') ?? false,
+      );
+      await _prefs?.setString(
+        'app_language',
+        _prefs?.getString('app_language') ?? 'de',
+      );
+    }
 
     // Earlier app versions labelled 127.0.0.1 as an Ollama preset even when
     // no Ollama server was installed. Migrate that broken default to the
@@ -644,7 +658,12 @@ class SettingsService extends ChangeNotifier {
   /// Studio Neural Voice (Edge-TTS) for ultra-realistic human speech.
   /// Defaults to en-GB-RyanNeural (Paul Bettany British JARVIS style).
   String get jarvisNeuralVoice =>
-      _prefs?.getString('jarvis_neural_voice') ?? 'en-GB-RyanNeural';
+      _prefs?.getString('jarvis_neural_voice') ??
+      switch (appLanguage) {
+        'de' => 'de-DE-ConradNeural',
+        'tr' => 'tr-TR-AhmetNeural',
+        _ => 'en-GB-RyanNeural',
+      };
   Future<void> setJarvisNeuralVoice(String value) async {
     await _prefs?.setString('jarvis_neural_voice', value);
     notifyListeners();
@@ -652,7 +671,7 @@ class SettingsService extends ChangeNotifier {
 
   /// Whether to prioritize ultra-realistic neural human voices over offline TTS.
   bool get useNeuralVoice =>
-      _prefs?.getBool('jarvis_use_neural_voice') ?? true;
+      _prefs?.getBool('jarvis_use_neural_voice') ?? false;
   Future<void> setUseNeuralVoice(bool value) async {
     await _prefs?.setBool('jarvis_use_neural_voice', value);
     notifyListeners();
@@ -707,6 +726,40 @@ class SettingsService extends ChangeNotifier {
   Future<void> setOnboardingComplete(bool value) async {
     await _prefs?.setBool('onboarding_complete', value);
     notifyListeners();
+  }
+
+  String get appLanguage {
+    final value = _prefs?.getString('app_language') ?? 'de';
+    return const {'de', 'en', 'tr'}.contains(value) ? value : 'de';
+  }
+
+  String get speechLocale => switch (appLanguage) {
+        'en' => 'en-GB',
+        'tr' => 'tr-TR',
+        _ => 'de-DE',
+      };
+
+  bool get languageSelectionComplete =>
+      _prefs?.getBool('language_selection_complete') ?? false;
+
+  Future<void> setAppLanguage(String language) async {
+    if (!const {'de', 'en', 'tr'}.contains(language)) {
+      throw ArgumentError.value(language, 'language', 'Unsupported language');
+    }
+    await _prefs?.setString('app_language', language);
+    await _prefs?.setBool('language_selection_complete', true);
+    notifyListeners();
+    try {
+      await _localeChannel.invokeMethod<bool>(
+        'setAppLocale',
+        <String, String>{'language': language},
+      );
+    } on MissingPluginException {
+      // Flutter widget tests and non-Android builds have no native locale bridge.
+    } on PlatformException {
+      // Flutter's selected locale remains active even when the OS has no
+      // per-app locale support; resource labels then follow Android settings.
+    }
   }
 
   /// Whether the assistant should speak results aloud via TTS.

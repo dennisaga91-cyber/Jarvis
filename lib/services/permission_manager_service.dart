@@ -23,6 +23,7 @@ class AppPermissionInfo {
   final IconData icon;
   final bool isGranted;
   final bool isSystemSettingsOnly;
+  final String? statusDetails;
 
   const AppPermissionInfo({
     required this.type,
@@ -31,6 +32,7 @@ class AppPermissionInfo {
     required this.icon,
     required this.isGranted,
     this.isSystemSettingsOnly = false,
+    this.statusDetails,
   });
 }
 
@@ -60,7 +62,7 @@ class PermissionManagerService extends ChangeNotifier {
     final batteryStatus = await Permission.ignoreBatteryOptimizations.isGranted;
 
     final accessibilityStatus =
-        await ScreenAutomationService.instance.isServiceEnabled();
+        await ScreenAutomationService.instance.getAccessibilityStatus();
     final overlayStatus =
         await FlutterOverlayWindow.isPermissionGranted();
     final notifListenerStatus =
@@ -98,11 +100,16 @@ class PermissionManagerService extends ChangeNotifier {
       ),
       AppPermissionInfo(
         type: AppPermissionType.accessibility,
-        title: 'Accessibility Service',
-        description: 'Empowers PrivateAgent to tap, type, scroll, and execute autonomous tasks across apps.',
+        title: 'J.A.R.V.I.S. Screen Control',
+        description:
+            'Allows screen actions only when you start a screen-control task. Enable the named service yourself in Android Accessibility settings.',
         icon: Icons.accessibility_new_rounded,
-        isGranted: accessibilityStatus,
+        isGranted: accessibilityStatus.connected,
         isSystemSettingsOnly: true,
+        statusDetails:
+            'Registered: ${accessibilityStatus.registered ? 'yes' : 'no'} · '
+            'Enabled: ${accessibilityStatus.enabled ? 'yes' : 'no'} · '
+            'Connected: ${accessibilityStatus.connected ? 'yes' : 'no'}',
       ),
       AppPermissionInfo(
         type: AppPermissionType.overlay,

@@ -269,13 +269,34 @@ ${protocolLines.toString().trim()}
   /// Slot 1: SOUL.md (Constitution & Identity)
   /// Slot 2: USER.md (Operator Profile & Learned Habits)
   /// Slot 3: AGENT.md (Protocols & Tool Capabilities)
+  /// USER.md with its learned-facts section rebuilt from the active memory
+  /// profile, so facts of another profile never reach prompts. Text without
+  /// that generated section is returned unchanged.
+  String _userMdForActiveProfile() {
+    final source = userMd;
+    final section = RegExp(
+      r'## 3\. Dynamic Learned Preferences & Facts[^\n]*\n[\s\S]*?(?=\n---)',
+    );
+    if (!section.hasMatch(source)) return source;
+    final facts = ConversationalMemoryService.instance.facts;
+    final lines = facts.isEmpty
+        ? '- No specific personal facts cataloged yet.'
+        : facts
+            .map((f) => '- [${f.category.toUpperCase()}] ${f.fact}')
+            .join('\n');
+    return source.replaceFirst(
+      section,
+      '## 3. Dynamic Learned Preferences & Facts (${facts.length} facts)\n$lines\n',
+    );
+  }
+
   String buildHermesSystemContext() {
     return '''
 === [HERMES CONTEXT: SLOT 1 - SOUL.md] ===
 $soulMd
 
 === [HERMES CONTEXT: SLOT 2 - USER.md] ===
-$userMd
+${_userMdForActiveProfile()}
 
 === [HERMES CONTEXT: SLOT 3 - AGENT.md] ===
 $agentMd

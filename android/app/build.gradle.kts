@@ -75,11 +75,11 @@ android {
         create("preview") {
             dimension = "distribution"
             applicationIdSuffix = ".preview"
-            manifestPlaceholders["appLabel"] = "JARVIS Preview"
+            manifestPlaceholders["appLabel"] = "J.A.R.V.I.S. Preview – DSA Edition"
         }
         create("stable") {
             dimension = "distribution"
-            manifestPlaceholders["appLabel"] = "JARVIS"
+            manifestPlaceholders["appLabel"] = "J.A.R.V.I.S. – DSA Edition"
         }
     }
 

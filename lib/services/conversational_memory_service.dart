@@ -44,9 +44,33 @@ class ConversationalMemoryService extends ChangeNotifier {
   static final ConversationalMemoryService instance =
       ConversationalMemoryService._();
 
-  static const _factsKey = 'jarvis_memory_facts_v1';
-  static const _historyKey = 'jarvis_memory_history_v1';
+  static const _legacyFactsKey = 'jarvis_memory_facts_v1';
+  static const _legacyHistoryKey = 'jarvis_memory_history_v1';
+  static const _profilesKey = 'jarvis_memory_profiles_v1';
+  static const _activeProfileKey = 'jarvis_memory_active_profile_v1';
+  static const _retentionKey = 'jarvis_memory_retention_days_v1';
   static const _maxHistoryMessages = 20;
+
+  /// The default profile keeps the pre-existing storage keys so current
+  /// installations retain their memory without migration.
+  static const defaultProfileId = 'default';
+
+  String _profileId = defaultProfileId;
+  final Map<String, String> _profiles = {defaultProfileId: 'Default'};
+
+  /// 0 keeps everything until the user deletes it.
+  int _retentionDays = 0;
+
+  String get activeProfileId => _profileId;
+  Map<String, String> get profiles => Map.unmodifiable(_profiles);
+  int get retentionDays => _retentionDays;
+
+  String get _factsKey => _profileId == defaultProfileId
+      ? _legacyFactsKey
+      : 'jarvis_memory_facts_v1_$_profileId';
+  String get _historyKey => _profileId == defaultProfileId
+      ? _legacyHistoryKey
+      : 'jarvis_memory_history_v1_$_profileId';
 
   final List<MemoryFact> _facts = [];
   final List<Map<String, String>> _persistedHistory = [];
@@ -60,6 +84,31 @@ class ConversationalMemoryService extends ChangeNotifier {
     if (_initialized) return;
     _initialized = true;
     final prefs = await SharedPreferences.getInstance();
+    final rawProfiles = prefs.getString(_profilesKey);
+    if (rawProfiles != null && rawProfiles.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawProfiles);
+        if (decoded is Map) {
+          _profiles
+            ..clear()
+            ..addAll(decoded.map((k, v) => MapEntry('$k', '$v')));
+        }
+      } catch (_) {}
+    }
+    _profiles.putIfAbsent(defaultProfileId, () => 'Default');
+    final active = prefs.getString(_activeProfileKey);
+    _profileId = active != null && _profiles.containsKey(active)
+        ? active
+        : defaultProfileId;
+    _retentionDays = prefs.getInt(_retentionKey) ?? 0;
+    await _loadActiveProfile(prefs);
+    await purgeExpired();
+    notifyListeners();
+  }
+
+  Future<void> _loadActiveProfile(SharedPreferences prefs) async {
+    _facts.clear();
+    _persistedHistory.clear();
 
     // 1. Load long-term facts
     final factsRaw = prefs.getString(_factsKey);
@@ -91,13 +140,55 @@ class ConversationalMemoryService extends ChangeNotifier {
               _persistedHistory.add({
                 'role': item['role']?.toString() ?? 'user',
                 'content': item['content']?.toString() ?? '',
+                if (item['at'] != null) 'at': item['at'].toString(),
               });
             }
           }
         }
       } catch (_) {}
     }
+  }
 
+  Future<void> _saveProfiles() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_profilesKey, jsonEncode(_profiles));
+    await prefs.setString(_activeProfileKey, _profileId);
+  }
+
+  /// Creates a separate local memory profile and returns its id.
+  Future<String> createProfile(String name) async {
+    await init();
+    final id = 'p${DateTime.now().microsecondsSinceEpoch}';
+    _profiles[id] = name.trim().isEmpty ? 'Profile' : name.trim();
+    await _saveProfiles();
+    notifyListeners();
+    return id;
+  }
+
+  /// Switches the active profile; memories are never shared or merged.
+  Future<void> switchProfile(String id) async {
+    await init();
+    if (!_profiles.containsKey(id) || id == _profileId) return;
+    _profileId = id;
+    await _saveProfiles();
+    await _loadActiveProfile(await SharedPreferences.getInstance());
+    notifyListeners();
+  }
+
+  /// Deletes a non-default profile together with its stored memory. Callers
+  /// must obtain user confirmation first.
+  Future<void> deleteProfile(String id) async {
+    await init();
+    if (id == defaultProfileId || !_profiles.containsKey(id)) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('jarvis_memory_facts_v1_$id');
+    await prefs.remove('jarvis_memory_history_v1_$id');
+    _profiles.remove(id);
+    if (_profileId == id) {
+      _profileId = defaultProfileId;
+      await _loadActiveProfile(prefs);
+    }
+    await _saveProfiles();
     notifyListeners();
   }
 
@@ -121,8 +212,9 @@ class ConversationalMemoryService extends ChangeNotifier {
   /// Adds a short-term message pair to cross-session memory.
   Future<void> recordTurn(String userText, String assistantText) async {
     await init();
-    _persistedHistory.add({'role': 'user', 'content': userText.trim()});
-    _persistedHistory.add({'role': 'assistant', 'content': assistantText.trim()});
+    final stamp = DateTime.now().toIso8601String();
+    _persistedHistory.add({'role': 'user', 'content': userText.trim(), 'at': stamp});
+    _persistedHistory.add({'role': 'assistant', 'content': assistantText.trim(), 'at': stamp});
     if (_persistedHistory.length > _maxHistoryMessages) {
       _persistedHistory.removeRange(
         0,
@@ -141,7 +233,13 @@ class ConversationalMemoryService extends ChangeNotifier {
     String? fact;
     String category = 'personal';
 
-    if (lower.startsWith('remember that ') || lower.startsWith('remember ')) {
+    final multi = RegExp(
+      r'^(merk dir,? dass |merke dir,? dass |merk dir |merke dir |'
+      r'unutma,? |şunu hatırla:? |hatırla:? )',
+    ).firstMatch(lower);
+    if (multi != null) {
+      fact = text.substring(multi.end).trim();
+    } else if (lower.startsWith('remember that ') || lower.startsWith('remember ')) {
       fact = text.replaceFirst(RegExp(r'remember\s+(that\s+)?', caseSensitive: false), '').trim();
     } else if (lower.startsWith('note that ') || lower.startsWith('keep in mind that ')) {
       fact = text.replaceFirst(RegExp(r'(note|keep in mind)\s+that\s+', caseSensitive: false), '').trim();
@@ -225,5 +323,56 @@ class ConversationalMemoryService extends ChangeNotifier {
     }
     return buffer.toString().trim();
   }
+
+  /// Edits the text and/or category of an existing fact.
+  Future<void> updateFact(String id, String text, {String? category}) async {
+    await init();
+    final index = _facts.indexWhere((f) => f.id == id);
+    final clean = text.trim();
+    if (index < 0 || clean.isEmpty) return;
+    final old = _facts[index];
+    _facts[index] = MemoryFact(
+      id: old.id,
+      fact: clean,
+      category: category ?? old.category,
+      createdAt: old.createdAt,
+    );
+    await _persistFacts();
+  }
+
+  /// Sets how long facts and dialogue history are kept; 0 keeps them until
+  /// the user deletes them. Shortening the period removes expired entries of
+  /// the active profile, so callers must make this consequence visible.
+  Future<void> setRetentionDays(int days) async {
+    await init();
+    _retentionDays = days < 0 ? 0 : days;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_retentionKey, _retentionDays);
+    await purgeExpired();
+    notifyListeners();
+  }
+
+  /// Removes active-profile entries older than the retention period.
+  Future<void> purgeExpired() async {
+    if (_retentionDays <= 0) return;
+    final cutoff = DateTime.now().subtract(Duration(days: _retentionDays));
+    final factCount = _facts.length;
+    _facts.removeWhere((f) => f.createdAt.isBefore(cutoff));
+    final historyCount = _persistedHistory.length;
+    _persistedHistory.removeWhere((m) {
+      final at = DateTime.tryParse(m['at'] ?? '');
+      return at != null && at.isBefore(cutoff);
+    });
+    if (_facts.length != factCount) await _persistFacts();
+    if (_persistedHistory.length != historyCount) await _persistHistory();
+  }
+
+  /// Technical counters only; never contains remembered or dialogue content.
+  Map<String, Object> diagnosticCounters() => {
+        'profileCount': _profiles.length,
+        'factCount': _facts.length,
+        'historyMessageCount': _persistedHistory.length,
+        'retentionDays': _retentionDays,
+      };
 }
 

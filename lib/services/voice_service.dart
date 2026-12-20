@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -24,6 +23,7 @@ class VoiceService {
   bool _speechReady = false;
   bool _ttsReady = false;
   bool _listening = false;
+  String? _ttsError;
   Completer<void>? _speakCompleter;
 
   final ValueNotifier<bool> isSpeaking = ValueNotifier<bool>(false);
@@ -36,6 +36,7 @@ class VoiceService {
 
   bool get isListening => _listening;
   bool get isAvailable => _speechReady;
+  String? get ttsError => _ttsError;
 
   void _initNativeSpeechChannel() {
     _nativeSpeechChannel.setMethodCallHandler((call) async {
@@ -97,70 +98,44 @@ class VoiceService {
   }
 
   Future<void> initTts({String? voiceProfile}) async {
-    final profile = voiceProfile ?? SettingsService.instance.jarvisVoice;
+    final settings = SettingsService.instance;
+    final profile = voiceProfile ?? settings.jarvisVoice;
     try {
-      switch (profile) {
-        case 'friday':
-          await _tts.setLanguage('en-IE');
-          await _tts.setPitch(1.05);
-          await _tts.setSpeechRate(0.52);
-          break;
-        case 'stark':
-          await _tts.setLanguage('en-US');
-          await _tts.setPitch(0.95);
-          await _tts.setSpeechRate(0.55);
-          break;
-        case 'kip':
-          await _tts.setLanguage('en-GB');
-          await _tts.setPitch(0.78);
-          await _tts.setSpeechRate(0.48);
-          break;
-        case 'cortana':
-          await _tts.setLanguage('en-US');
-          await _tts.setPitch(1.10);
-          await _tts.setSpeechRate(0.52);
-          break;
-        case 'paul':
-        default:
-          await _tts.setLanguage('en-GB');
-          await _tts.setPitch(0.86);
-          await _tts.setSpeechRate(0.48);
-
-          try {
-            final dynamic voices = await _tts.getVoices;
-            if (voices is List && voices.isNotEmpty) {
-              for (final v in voices) {
-                if (v is Map) {
-                  final name = (v['name'] ?? '').toString().toLowerCase();
-                  final locale = (v['locale'] ?? '').toString().toLowerCase();
-                  if (locale.contains('en-gb') || locale.contains('en_gb')) {
-                    if (name.contains('gbd') ||
-                        name.contains('gbb') ||
-                        name.contains('male') ||
-                        name.contains('-r-') ||
-                        name.contains('language') && name.contains('b')) {
-                      await _tts.setVoice({
-                        'name': v['name'].toString(),
-                        'locale': v['locale'].toString(),
-                      });
-                      break;
-                    }
-                  }
-                }
-              }
-            }
-          } catch (_) {}
-          break;
+      await _tts.setLanguage(settings.speechLocale);
+      final (pitch, rate) = switch (profile) {
+        'friday' => (1.05, 0.52),
+        'stark' => (0.95, 0.55),
+        'kip' => (0.78, 0.48),
+        'cortana' => (1.10, 0.52),
+        _ => (0.86, 0.48),
+      };
+      await _tts.setPitch(pitch);
+      await _tts.setSpeechRate(rate);
+      final dynamic availableLanguages = await _tts.getLanguages;
+      if (availableLanguages is List &&
+          !availableLanguages.any((value) =>
+              value.toString().toLowerCase() ==
+              settings.speechLocale.toLowerCase())) {
+        _ttsError =
+            'The installed speech engine does not provide ${settings.speechLocale}. Install a matching offline voice in Android speech settings.';
+        _ttsReady = false;
+        return;
       }
 
-      // Respect the Android system language for local speech synthesis.
-      // In local-first mode this keeps German replies offline instead of
-      // sending text to the remote Edge-TTS neural voice service.
-      final deviceLocale = Platform.localeName.toLowerCase().replaceAll('_', '-');
-      if (deviceLocale.startsWith('de')) {
-        await _tts.setLanguage('de-DE');
-        await _tts.setPitch(0.86);
-        await _tts.setSpeechRate(0.48);
+      final dynamic voices = await _tts.getVoices;
+      if (voices is List) {
+        for (final voice in voices.whereType<Map>()) {
+          final locale = (voice['locale'] ?? '').toString().toLowerCase();
+          if (locale == settings.speechLocale.toLowerCase() &&
+              (voice['name']?.toString().toLowerCase().contains('male') ??
+                  false)) {
+            await _tts.setVoice({
+              'name': voice['name'].toString(),
+              'locale': voice['locale'].toString(),
+            });
+            break;
+          }
+        }
       }
 
       await _tts.awaitSpeakCompletion(true);
@@ -188,13 +163,11 @@ class VoiceService {
       });
 
       _ttsReady = true;
-    } catch (_) {
-      try {
-        await _tts.setLanguage('en-US');
-        _ttsReady = true;
-      } catch (_) {
-        _ttsReady = false;
-      }
+      _ttsError = null;
+    } catch (error) {
+      _ttsError =
+          'Speech engine could not initialize for ${settings.speechLocale}: $error';
+      _ttsReady = false;
     }
   }
 
@@ -221,6 +194,7 @@ class VoiceService {
       await _nativeSpeechChannel.invokeMethod('startListening', {
         'continuous': continuous,
         'manual': manual,
+        'locale': SettingsService.instance.speechLocale,
       });
       _listening = true;
       listeningNotifier.value = true;

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">J.A.R.V.I.S. – DSA Edition</string>
+    <string name="accessibility_service_label">J.A.R.V.I.S. Ekran Kontrolü</string>
+    <string name="accessibility_service_description">J.A.R.V.I.S. bu hizmeti yalnızca ekran otomasyonu istediğinizde kullanır. Görünür ekran içeriğini okuyabilir ve dokunma, kaydırma, gezinme ve yazma işlemlerini gerçekleştirebilir. Ekran içeriği, yapılandırdığınız yapay zekâ sağlayıcısına gönderilmediği sürece cihazınızda kalır. Bu hizmeti istediğiniz zaman kapatabilirsiniz.</string>
+    <string name="notification_listener_label">J.A.R.V.I.S. Bildirim Erişimi</string>
+</resources>

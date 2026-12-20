@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../../generated/l10n/app_localizations.dart';
 import '../../services/screen_automation_service.dart';
 import '../../services/settings_service.dart';
 import '../../theme/app_theme.dart';
@@ -24,7 +25,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   final _apiKeyController = TextEditingController();
 
   int _page = 0;
-  bool _serviceEnabled = false;
+  AccessibilityServiceStatus? _serviceStatus;
   String _provider = 'deepseek';
 
   @override
@@ -50,8 +51,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   Future<void> _refreshServiceState() async {
-    final enabled = await _automation.isServiceEnabled();
-    if (mounted) setState(() => _serviceEnabled = enabled);
+    final status = await _automation.getAccessibilityStatus();
+    if (mounted) setState(() => _serviceStatus = status);
   }
 
   void _next() {
@@ -73,6 +74,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final strings = AppLocalizations.of(context);
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -124,12 +126,14 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                         duration: const Duration(milliseconds: 300),
                         curve: Curves.easeOutCubic,
                       ),
-                      child: const Text('Back'),
+                      child: Text(strings.onboardingBack),
                     ),
                   const Spacer(),
                   FilledButton(
                     onPressed: _next,
-                    child: Text(_page == 3 ? 'Get Started' : 'Continue'),
+                    child: Text(_page == 3
+                        ? strings.onboardingGetStarted
+                        : strings.onboardingContinue),
                   ),
                 ],
               ),
@@ -174,43 +178,42 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   Widget _welcomePage(ThemeData theme) {
+    final strings = AppLocalizations.of(context);
     return _pageShell(
       theme,
       icon: Icons.shield_outlined,
-      title: 'Meet J.A.R.V.I.S.',
-      subtitle: 'Your next-generation Stark autonomous AI companion & phone co-pilot. '
-          'Voice-first intelligence, mid-air air gestures, live charging telemetry, '
-          'and autonomous device automation.',
+      title: strings.welcomeTitle,
+      subtitle: strings.welcomeDescription,
       children: [
         _featureRow(
           theme,
           Icons.record_voice_over_rounded,
-          'Hands-Free Voice Intelligence',
-          'Speak naturally with British neural voice, daily calendar & agenda briefings, and full phone actions.',
+          strings.voiceFeatureTitle,
+          strings.voiceFeatureDescription,
         ),
         _featureRow(
           theme,
           Icons.pan_tool_rounded,
-          'Iron Man Zero-Touch Air Gestures',
-          'Wave your hand in mid-air to skip music, hover to pause/play, or double-wave to capture screenshots.',
+          strings.screenFeatureTitle,
+          strings.screenFeatureDescription,
         ),
         _featureRow(
           theme,
           Icons.view_in_ar_rounded,
-          'Dual 3D Hologram HUD',
-          'Switch between the spinning Arc Reactor core and the 3D Iron Man hologram suit with reactive color shifts.',
+          strings.hudFeatureTitle,
+          strings.hudFeatureDescription,
         ),
         _featureRow(
           theme,
           Icons.security_rounded,
-          'Cyber Defense & Sentry Mode',
-          'Tactical anti-theft watchdog siren, Code Black emergency lockout, Wi-Fi device audit, and airspace radar.',
+          strings.securityFeatureTitle,
+          strings.securityFeatureDescription,
         ),
         _featureRow(
           theme,
           Icons.translate_rounded,
-          'Polyglot Diplomat & Optical Solver',
-          'Real-time spoken translation across 14+ languages and camera HUD solver for equations, code, and bills.',
+          strings.polyglotFeatureTitle,
+          strings.polyglotFeatureDescription,
         ),
       ],
     );
@@ -272,40 +275,54 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   Widget _accessibilityPage(ThemeData theme) {
+    final strings = AppLocalizations.of(context);
+    final status = _serviceStatus;
     return _pageShell(
       theme,
       icon: Icons.accessibility_new_outlined,
-      title: 'Enable screen control',
-      subtitle: 'PrivateAgent works through an Android accessibility service. '
-          'This is what lets it read the screen and tap buttons for you.',
+      title: strings.accessibilityOnboardingTitle,
+      subtitle: strings.accessibilityOnboardingDescription,
       children: [
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  _serviceEnabled
-                      ? Icons.check_circle
-                      : Icons.radio_button_unchecked,
-                  color:
-                      _serviceEnabled ? AppTheme.success : AppTheme.danger,
+                Row(
+                  children: [
+                    Icon(
+                      status?.connected == true
+                          ? Icons.check_circle
+                          : Icons.info_outline,
+                      color: status?.connected == true
+                          ? AppTheme.success
+                          : AppTheme.danger,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        status?.serviceName ??
+                            'J.A.R.V.I.S. Screen Control',
+                        style: theme.textTheme.titleSmall
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: strings.recheck,
+                      onPressed: _refreshServiceState,
+                      icon: const Icon(Icons.refresh),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    _serviceEnabled
-                        ? 'PrivateAgent Screen Control is enabled'
-                        : 'PrivateAgent Screen Control is OFF',
-                    style: theme.textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w600),
-                  ),
+                Text(
+                  '${strings.registered}: ${status?.registered == true ? strings.yes : strings.no}'
+                  ' · ${strings.enabled}: ${status?.enabled == true ? strings.yes : strings.no}'
+                  ' · ${strings.connected}: ${status?.connected == true ? strings.yes : strings.no}',
+                  style: theme.textTheme.bodySmall,
                 ),
-                IconButton(
-                  tooltip: 'Re-check',
-                  onPressed: _refreshServiceState,
-                  icon: const Icon(Icons.refresh),
-                ),
+                if (status?.lastError != null)
+                  Text(status!.lastError!, style: theme.textTheme.bodySmall),
               ],
             ),
           ),
@@ -314,19 +331,17 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         FilledButton.icon(
           onPressed: () => _automation.openAccessibilitySettings(),
           icon: const Icon(Icons.settings_accessibility),
-          label: const Text('Open Accessibility Settings'),
+          label: Text(strings.openAccessibility),
         ),
         const SizedBox(height: 10),
         OutlinedButton.icon(
           onPressed: () => _automation.openAppInfoSettings(),
           icon: const Icon(Icons.info_outline),
-          label: const Text('Open App Info (Android 13+ restricted settings)'),
+          label: Text(strings.openAppInfo),
         ),
         const SizedBox(height: 16),
         Text(
-          'On Android 13 and newer you may need to open App Info → ⋮ menu → '
-          '"Allow restricted settings" first, then enable "PrivateAgent '
-          'Screen Control" under Accessibility → Downloaded apps.',
+          strings.androidAccessibilityInstructions,
           style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant, height: 1.5),
         ),
@@ -334,12 +349,12 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     );
   }
   Widget _aiPage(ThemeData theme) {
+    final strings = AppLocalizations.of(context);
     return _pageShell(
       theme,
       icon: Icons.key_outlined,
-      title: 'Connect an AI brain',
-      subtitle: 'Pick an OpenAI-compatible provider and paste your API key. '
-          'You can change this any time in Settings.',
+      title: strings.aiOnboardingTitle,
+      subtitle: strings.aiOnboardingDescription,
       children: [
         Wrap(
           spacing: 8,
@@ -373,15 +388,14 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           obscureText: true,
           onChanged: (v) => _settings.setApiKey(v),
           decoration: const InputDecoration(
-            labelText: 'API key',
+            labelText: strings.apiKeyLabel,
             hintText: 'sk-…',
             prefixIcon: Icon(Icons.vpn_key_outlined),
           ),
         ),
         const SizedBox(height: 12),
         Text(
-          'The key is stored only on this device. The model can be changed '
-          'later (default: ${_settings.model}).',
+          '${strings.apiKeyStoredNotice} (Modell: ${_settings.model})',
           style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant, height: 1.5),
         ),
@@ -390,18 +404,18 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   Widget _permissionsPage(ThemeData theme) {
+    final strings = AppLocalizations.of(context);
     return _pageShell(
       theme,
       icon: Icons.verified_user_outlined,
-      title: 'Optional permissions',
-      subtitle: 'These unlock voice commands, the floating bubble, '
-          'notifications and contact search. Skip anything you don\'t need.',
+      title: strings.permissionsOnboardingTitle,
+      subtitle: strings.permissionsOnboardingDescription,
       children: [
         _permissionTile(
           theme,
           icon: Icons.mic_none,
-          title: 'Microphone',
-          subtitle: 'Speak tasks instead of typing them',
+          title: strings.microphonePermissionTitle,
+          subtitle: strings.microphonePermissionDescription,
           onTap: () async {
           await Permission.microphone.request();
         },
@@ -409,8 +423,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         _permissionTile(
           theme,
           icon: Icons.notifications_none,
-          title: 'Notifications',
-          subtitle: 'Task progress and completion alerts',
+          title: strings.notificationsPermissionTitle,
+          subtitle: strings.notificationsPermissionDescription,
           onTap: () async {
             await Permission.notification.request();
           },
@@ -418,8 +432,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         _permissionTile(
           theme,
           icon: Icons.contacts_outlined,
-          title: 'Contacts',
-          subtitle: '“Call Mom”-style commands',
+          title: strings.contactsPermissionTitle,
+          subtitle: strings.contactsPermissionDescription,
           onTap: () async {
             await Permission.contacts.request();
           },
@@ -427,8 +441,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         _permissionTile(
           theme,
           icon: Icons.bubble_chart_outlined,
-          title: 'Floating bubble',
-          subtitle: 'Control the agent while using other apps',
+          title: strings.overlayPermissionTitle,
+          subtitle: strings.overlayPermissionDescription,
           onTap: () async {
             await FlutterOverlayWindow.requestPermission();
           },

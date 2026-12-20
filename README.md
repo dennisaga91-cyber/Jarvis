@@ -1,6 +1,6 @@
 <div align="center">
 
-# ⚡ J.A.R.V.I.S. (PrivateAgent)
+# ⚡ J.A.R.V.I.S. — DSA Edition
 
 ### **Autonomous, Self-Evolving On-Device AI Assistant & Android UI Automation Agent**
 *Architected and Engineered with Precision by **Abuzar***
@@ -35,6 +35,12 @@ The project is maintained from the Samsung Galaxy S25 and GitHub Actions; a Wind
 
 JARVIS currently includes the LiteRT-LM Android runtime. A second local runtime (Alibaba MNN) is under evaluation for a side-by-side implementation. The goal is to let users select a runtime and its compatible model artifact independently. MNN is not yet integrated or device-validated; see [the German runtime architecture and comparison plan](docs/AI_RUNTIME_SELECTION_AND_TEST_PLAN_DE.md). Do not treat the planned MNN adapter as available until the implementation and S25 tests are complete.
 
+### Engineering reference V2 status (preview 1.2.1 work in progress)
+
+- The V2 target of MNN + Gemma 4 E4B is a planned target, not the repository state; the shipped runtime remains LiteRT-LM. No runtime switch or second engine is part of this patch.
+- Implemented: separate accessibility registration/enablement/connection status, tasks stopped before start when Screen Control is not connected, central locale for UI, AI prompts, STT and TTS, no automatic paid or cloud voice usage, no private speech or reply text in debug logs, local memory profiles with editing and an optional retention period, and a sanitized diagnostics export.
+- Not yet implemented: the Personality Engine settings screen, an observe → verify loop with confirmation for every consequential UI action, and complete localization of all screens. None of this has been validated by CI or tested on a device yet.
+
 ## Device-aware local AI profiles
 
 Jarvis selects its local model using Android's reported physical RAM:
@@ -59,7 +65,9 @@ After installation, text inference runs locally without an Ollama server, a sepa
 > **Privacy and connectivity:** The built-in on-device provider is the default AI provider. Text, image and supported audio requests are sent to the local LiteRT-LM engine after the model has been downloaded; they do not require a cloud API key or Ollama. The initial model download and live web tools require internet. Optional cloud providers remain available only when explicitly selected; paid API requests are blocked until separately authorized, and cloud prompts leave the phone. The local Android TTS path is preferred while on-device AI is selected. Telegram and Smart Home integrations are opt-in. Credentials configured for optional integrations are stored using Android Keystore; never commit credentials or signing keys to the repository.
 
 
-**J.A.R.V.I.S.** (PrivateAgent) is an autonomous, on-device AI assistant, system automation framework, and cybernetic operating HUD for Android, architected and built by **Abuzar**. 
+**J.A.R.V.I.S. – DSA Edition** is an Android AI assistant and device automation app, remade by **Dennis Sabri Aga**. Its Android package identifiers retain the legacy `com.privateagent.private_agent` namespace for update compatibility.
+
+German, British English, and Turkish can be selected on first launch and changed in Settings. The choice is stored independently from the device language; onboarding and system-diagnostics views are localized, while the legacy interface still needs broader translation. Android speech recognition and local text-to-speech use the corresponding `de-DE`, `en-GB`, or `tr-TR` locale. J.A.R.V.I.S. screen automation is optional and requires the user to enable the registered Accessibility service manually in Android settings.
 
 Unlike conventional voice assistants that merely return web searches or canned voice responses, J.A.R.V.I.S. acts as a true autonomous operator on your smartphone. By coupling on-device accessibility inspection, native sensor hardware access, multimodal machine vision, and OpenAI-compatible LLM backends (cloud or 100% offline via Ollama), J.A.R.V.I.S. can:
 
