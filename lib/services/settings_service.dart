@@ -197,9 +197,9 @@ class SettingsService extends ChangeNotifier {
   static const Map<String, ({String label, String baseUrl, String model})>
   providers = {
     'on_device': (
-      label: 'On-device AI · Gemma 4',
+      label: 'On-device AI · Gemma 4 E4B',
       baseUrl: '',
-      model: 'gemma-4-E2B-it',
+      model: 'gemma-4-E4B-it',
     ),
     'groq_free': (
       label: 'Groq · Free tier',
@@ -403,7 +403,7 @@ class SettingsService extends ChangeNotifier {
     }
     if (value == 'on_device') {
       await _prefs?.setString('ai_base_url', '');
-      await _prefs?.setString('ai_model', preset?.model ?? 'gemma-4-E2B-it');
+      await _prefs?.setString('ai_model', preset?.model ?? 'gemma-4-E4B-it');
       await _prefs?.setBool('local_first_privacy_mode', true);
       // The local Android TTS engine is preferred in on-device mode so speech
       // is not sent to a remote neural-voice service.

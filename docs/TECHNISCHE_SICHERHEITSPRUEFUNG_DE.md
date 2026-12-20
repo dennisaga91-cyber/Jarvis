@@ -39,18 +39,21 @@ Dateien: `settings_service.dart`, `settings_screen.dart`, `ai_service.dart`
 
 ### Lokale KI und multimodale Eingabe
 
-Dateien: `OnDeviceAiManager.kt`, `ai_service.dart`, `vision_perception_service.dart`, `android/app/build.gradle.kts`
+Dateien: `OnDeviceAiManager.kt`, `ai_service.dart`, `vision_perception_service.dart`, `settings_screen.dart`, `settings_service.dart`, `android/app/build.gradle.kts`
 
-- Die App verwendet Googles LiteRT-LM Android Runtime. Das Modell `Gemma 4 E2B` wird separat heruntergeladen und im app-eigenen privaten Speicher abgelegt; es liegt nicht im APK.
-- Der Download ist resumierbar und wird vor Aktivierung anhand einer fest hinterlegten SHA-256-Prüfsumme verifiziert. Vor dem Download werden mindestens 3,25 GB freier Speicher verlangt; die Modelldatei ist ungefähr 2,48 GB groß.
-- Textanfragen laufen nach dem Download ohne API-Key und ohne Ollama-App oder lokalen Server auf dem Telefon.
+- Die App verwendet Googles LiteRT-LM Android Runtime (`litertlm-android:0.21.0`). Das Sprachmodell wird separat heruntergeladen und im app-eigenen privaten Speicher abgelegt; es liegt nicht im APK.
+- **Gemma 4 E4B** ist jetzt die Standardauswahl. Der offizielle LiteRT-LM-Export ist ungefähr 3,66 GB groß. Vor dem Download werden mindestens 4,5 GB freier Speicher verlangt.
+- **Gemma 4 E2B** bleibt als kleinere Ausweichoption verfügbar (ungefähr 2,48 GB Download; mindestens 3,25 GB freier Speicher). Beide Varianten besitzen getrennte Dateien und werden getrennt per SHA-256 geprüft; ein Modellwechsel überschreibt keinen bereits heruntergeladenen Modellstand.
+- Der Modell-Download ist fortsetzbar. Vor Aktivierung wird die vollständige Datei anhand einer fest hinterlegten SHA-256-Prüfsumme verifiziert.
+- Textanfragen laufen nach dem Download ohne API-Key, ohne Ollama-App und ohne lokalen Server direkt auf dem Telefon. Der integrierte On-device-Anbieter ist die Standardauswahl; optionale Cloud-Anbieter müssen aktiv ausgewählt werden. Kostenpflichtige API-Aufrufe bleiben bis zur gesonderten Freigabe gesperrt.
 - Der vorhandene „Jarvis Eye“-Kamerapfad kann Bildbytes an den lokalen Gemma-4-Pfad übergeben. Im On-device-Modus wird dafür keine Cloud-API aufgerufen.
-- Der lokale Android-Pfad ist auf LiteRT-LM 0.21.0 aktualisiert und aktiviert Text-, Vision- und Audio-Backends. GPU wird für Text/Vision versucht; bei einem Initialisierungsfehler wird auf CPU für Text, Vision und Audio zurückgefallen.
-- Eine lokale Audio-Clip-Schnittstelle nimmt Audio-Bytes entgegen. **Eine eigene Mikrofon-Aufnahmefunktion mit sichtbarer Aufnahme-Steuerung ist noch nicht angebunden.** Die bestehende Android-Spracherkennung bleibt davon getrennt.
+- Der lokale Android-Pfad aktiviert Text-, Vision- und Audio-Backends. GPU wird für Text/Vision versucht; bei einem Initialisierungsfehler wird auf CPU für Text, Vision und Audio zurückgefallen.
+- Eine lokale Audio-Clip-Schnittstelle nimmt Audio-Bytes entgegen. **Eine eigene Mikrofon-Aufnahmefunktion mit sichtbarer Aufnahme-Steuerung ist noch nicht angebunden.** Die bestehende Android-Spracherkennung bleibt davon getrennt und ist noch nicht als vollständig offline auf dem Samsung S25 abgenommen.
 - Fehler bei der Bildanalyse werden nicht mehr als erfolgreiche Analyse ausgegeben, sondern als Fehler an den aufrufenden Dienst weitergereicht.
-- Live-Web-Werkzeuge benötigen weiterhin Internet. Auch Offline-Spracherkennung hängt von den installierten Android-Sprachpaketen und dem Geräteverhalten ab.
+- Live-Web-Werkzeuge benötigen weiterhin Internet. Auch die erstmaligen Modell-Downloads benötigen Internet; nach erfolgreichem Download bleibt die lokale Inferenz offline nutzbar.
+- Die E4B-Modelldatei und deren SHA-256 wurden mit dem offiziellen Hugging-Face-Modellartefakt abgeglichen. Der tatsächliche Speicherverbrauch, die Geschwindigkeit, Temperatur und Akkubelastung müssen noch auf dem Samsung S25 gemessen werden.
 
-Die multimodalen Übergaben sind im Quellcode und durch Channel-Tests abgedeckt. Die tatsächliche Bild-/Audio-Inferenz auf dem Samsung S25 ist noch nicht durch eine Geräteabnahme bestätigt.
+Die Code- und Downloadpfade sind integriert. Die tatsächliche Text-/Bild-/Audio-Inferenz auf dem Samsung S25 ist noch nicht durch eine Geräteabnahme bestätigt.
 
 ### Telegram-Zugriff und Bildschirmdaten
 

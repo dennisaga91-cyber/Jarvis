@@ -104,8 +104,8 @@ void main() {
       final settings = SettingsService.instance;
       await settings.init();
 
-      await settings.setProvider('openrouter');
-      expect(settings.provider, 'openrouter');
+      await settings.setProvider('openrouter_free');
+      expect(settings.provider, 'openrouter_free');
       expect(settings.baseUrl, 'https://openrouter.ai/api/v1');
 
       await settings.setMaxSteps(25);
@@ -172,7 +172,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Select the Ollama provider chip (fills the default model).
-    await tester.tap(find.text('Ollama (local)'));
+    await tester.tap(find.text('Ollama · local server'));
     await tester.pumpAndSettle();
     expect(find.text('llama3.2'), findsOneWidget);
 
@@ -228,6 +228,7 @@ void main() {
 
       expect(settings.jarvisAlwaysOn, isTrue);
       expect(settings.provider, 'on_device');
+      expect(settings.model, 'gemma-4-E4B-it');
       expect(settings.localFirstPrivacyMode, isTrue);
       expect(settings.jarvisVoice, 'paul');
       expect(settings.jarvisNeuralVoice, 'en-GB-RyanNeural');

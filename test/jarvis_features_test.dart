@@ -57,9 +57,38 @@ void _installOnDeviceAiMock() {
           return 'Local multimodal response';
         case 'status':
           return <String, Object>{
+            'selectedModelId': 'gemma4_e4b',
+            'modelName': 'Gemma 4 E4B',
             'modelInstalled': true,
             'modelLoaded': false,
             'backend': 'not loaded',
+            'modelOptions': <Map<String, Object>>[
+              <String, Object>{
+                'id': 'gemma4_e2b',
+                'name': 'Gemma 4 E2B',
+                'description': 'Kleiner und speichersparender',
+                'downloadSizeLabel': 'ca. 2,48 GB',
+                'installed': false,
+                'sizeBytes': 0,
+                'requiredFreeBytes': 3250000000,
+              },
+              <String, Object>{
+                'id': 'gemma4_e4b',
+                'name': 'Gemma 4 E4B',
+                'description': 'Leistungsstärker',
+                'downloadSizeLabel': 'ca. 3,66 GB',
+                'installed': true,
+                'sizeBytes': 3660000000,
+                'requiredFreeBytes': 4500000000,
+              },
+            ],
+          };
+        case 'selectModel':
+          final args = call.arguments as Map<dynamic, dynamic>;
+          return <String, Object>{
+            'selectedModelId': args['modelId']?.toString() ?? 'gemma4_e4b',
+            'modelInstalled': true,
+            'modelLoaded': false,
           };
         case 'deleteModel':
         case 'unloadModel':
@@ -1213,6 +1242,21 @@ void main() {
   });
 
   group('Local Gemma multimodal routing', () {
+    test('Selects the requested local Gemma variant through the native channel', () async {
+      final settings = SettingsService.instance;
+      await settings.init();
+      await settings.setProvider('on_device');
+
+      await AiService.instance.selectOnDeviceModel('gemma4_e4b');
+
+      expect(_onDeviceAiCalls, hasLength(1));
+      expect(_onDeviceAiCalls.single.method, 'selectModel');
+      expect(
+        (_onDeviceAiCalls.single.arguments as Map)['modelId'],
+        'gemma4_e4b',
+      );
+    });
+
     test('Routes Jarvis Eye image analysis through the local model', () async {
       final settings = SettingsService.instance;
       await settings.init();

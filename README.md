@@ -29,14 +29,14 @@
 
 ## Built-in on-device AI (Android)
 
-Jarvis includes an optional, app-managed local language model using Google's LiteRT-LM Android runtime. On the first run, open **Settings → AI Intelligence Engine → On-device AI (Gemma 4)** and choose **Download and install Gemma 4**. The model is downloaded separately from the APK into the app's private storage and verified with SHA-256 before activation. Allow approximately 2.48 GB (2.31 GiB) for the model download and at least 3.25 GB (about 3.0 GiB) free storage.
+Jarvis includes an app-managed local language model using Google's LiteRT-LM Android runtime. Open **Settings → AI Intelligence Engine → On-device AI** to choose **Gemma 4 E4B** (the default, stronger model) or **Gemma 4 E2B** (the smaller fallback). Start the download from that screen. The selected model is downloaded separately from the APK into app-private storage and checked against a pinned SHA-256 hash before activation.
 
-Once installed, text inference runs locally without an Ollama server, a separate Ollama app, an API key, or an active internet connection. Other features that use live web services still require internet. Speech recognition depends on the Android recognition service and its installed language packs; Jarvis asks Android to prefer offline recognition when available.
+- **Gemma 4 E4B:** approximately 3.66 GB download; keep at least 4.5 GB free before starting.
+- **Gemma 4 E2B:** approximately 2.48 GB download; keep at least 3.25 GB free before starting.
 
-The model is not embedded in the APK. It can be removed from the same settings card to reclaim storage. GPU initialization is attempted first, with a CPU fallback when the device/runtime does not support the GPU backend.
+After installation, text inference runs locally without an Ollama server, a separate Ollama app, an API key, or an active internet connection. The app keeps the E2B and E4B model files separately, so switching variants does not overwrite the other download. The user can unload or remove the selected model from the same settings card. GPU initialization is attempted first, with a CPU fallback when the device/runtime does not support the GPU backend. Actual performance, memory use, temperature and battery impact must be checked on the target phone.
 
-
-> **Privacy and connectivity:** Jarvis is configurable for local-first use, but it does not start in fully offline mode by default. DeepSeek is the default AI provider, and Neural Voice may send text to a remote Edge-TTS service. To use local processing, configure a reachable Ollama endpoint and enable Local-First Privacy Mode. Telegram and Smart Home integrations are opt-in. The Android Keystore stores configured API, Telegram and Home Assistant credentials on-device; never commit credentials or signing keys to the repository.
+> **Privacy and connectivity:** The built-in on-device provider is the default AI provider. Text, image and supported audio requests are sent to the local LiteRT-LM engine after the model has been downloaded; they do not require a cloud API key or Ollama. The initial model download and live web tools require internet. Optional cloud providers remain available only when explicitly selected; paid API requests are blocked until separately authorized, and cloud prompts leave the phone. The local Android TTS path is preferred while on-device AI is selected. Telegram and Smart Home integrations are opt-in. Credentials configured for optional integrations are stored using Android Keystore; never commit credentials or signing keys to the repository.
 
 
 **J.A.R.V.I.S.** (PrivateAgent) is an autonomous, on-device AI assistant, system automation framework, and cybernetic operating HUD for Android, architected and built by **Abuzar**. 
@@ -47,7 +47,7 @@ Unlike conventional voice assistants that merely return web searches or canned v
 - **Project Dual Cinematic 3D Holograms**: Render an interactive gyroscopic Arc Reactor consciousness core or a translucent 3D Iron Man hologram suit bust with dynamic audio-reactive aura colors.
 - **Sense Your Physical Environment**: Detect mid-air hand gestures using optical proximity hardware, monitor room movement using accelerometer watchdog sentries, and calculate aircraft overhead via ADS-B telemetry.
 - **Evolve and Self-Improve (Hermes Engine)**: Distill repetitive app interactions into executable macro skills and persist learned operator preferences across `SOUL.md`, `USER.md`, and `AGENT.md` context files.
-- **Configurable Local-First Mode**: Supports a local Ollama endpoint and on-device Android TTS. This mode is opt-in; the default provider is DeepSeek, and Neural Voice may use a remote Edge-TTS service. The default configuration is not fully offline.
+- **Local-First Default**: The built-in Gemma 4 LiteRT-LM provider is selected by default and runs inference on the phone after model installation. Optional cloud providers and remote Neural Voice remain separate, user-selectable features; they are not required for local chat.
 
 ---
 

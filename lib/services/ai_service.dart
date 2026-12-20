@@ -642,6 +642,18 @@ class AiService {
     }
   }
 
+  Future<Map<String, dynamic>> selectOnDeviceModel(String modelId) async {
+    try {
+      final status = await _onDeviceChannel.invokeMapMethod<String, dynamic>(
+        'selectModel',
+        <String, Object>{'modelId': modelId},
+      );
+      return status ?? <String, dynamic>{};
+    } on PlatformException catch (error) {
+      throw AiException(error.message ?? 'The on-device model could not be selected.');
+    }
+  }
+
   Future<Map<String, dynamic>> downloadOnDeviceModel() async {
     try {
       final status = await _onDeviceChannel.invokeMapMethod<String, dynamic>('downloadModel');
@@ -822,12 +834,14 @@ class AiService {
     if (settings.provider == 'on_device') {
       final status = await getOnDeviceStatus();
       if (status['modelInstalled'] != true) {
-        return 'Gemma 4 is not installed yet. Download it from Settings → AI Intelligence Engine.';
+        final modelName = status['modelName']?.toString() ?? 'the selected Gemma 4 model';
+        return '$modelName is not installed yet. Download it from Settings → AI Intelligence Engine.';
       }
+      final modelName = status['modelName']?.toString() ?? 'Gemma 4';
       final backend = status['backend']?.toString() ?? 'not loaded';
       return status['modelLoaded'] == true
-          ? 'On-device AI is ready. Gemma 4 is loaded on the $backend backend.'
-          : 'Gemma 4 is installed and ready. It will load locally on the first message.';
+          ? 'On-device AI is ready. $modelName is loaded on the $backend backend.'
+          : '$modelName is installed and ready. It will load locally on the first message.';
     }
 
     final base = settings.baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
