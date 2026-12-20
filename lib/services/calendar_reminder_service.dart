@@ -224,6 +224,25 @@ class CalendarReminderService extends ChangeNotifier {
     }).toList();
   }
 
+  /// Returns open items that are due today or start within [window] from now.
+  /// Items just after midnight are included, so a late-evening briefing still
+  /// reports an appointment that is only a few hours away.
+  List<CalendarItem> getUpcomingItems({
+    Duration window = const Duration(hours: 24),
+    DateTime? now,
+  }) {
+    final current = now ?? DateTime.now();
+    final limit = current.add(window);
+    return _items.where((i) {
+      if (i.isCompleted) return false;
+      final sameDay = i.dateTime.year == current.year &&
+          i.dateTime.month == current.month &&
+          i.dateTime.day == current.day;
+      return sameDay ||
+          (i.dateTime.isAfter(current) && !i.dateTime.isAfter(limit));
+    }).toList();
+  }
+
   /// Natural spoken briefing of today's schedule for JARVIS vocalization.
   String getTodayBriefingSpoken() {
     final today = getTodayItems();

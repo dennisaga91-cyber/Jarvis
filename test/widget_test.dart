@@ -12,6 +12,8 @@ import 'package:private_agent/services/settings_service.dart';
 import 'package:private_agent/services/voice_service.dart';
 import 'package:private_agent/services/workflow_service.dart';
 
+import 'support/localized_app.dart';
+
 final Map<String, String> _secureStorageValues = <String, String>{};
 
 void _installSecureStorageMock() {
@@ -41,7 +43,10 @@ void _installSecureStorageMock() {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(_installSecureStorageMock);
+  setUpAll(() {
+    _installSecureStorageMock();
+    installPlatformChannelMocks();
+  });
   setUp(() async {
     _secureStorageValues.clear();
     SharedPreferences.setMockInitialValues({});
@@ -151,15 +156,79 @@ void main() {
     });
   });
 
-  testWidgets('app boots into onboarding on first run', (tester) async {
+  testWidgets('new installation shows the language selection first',
+      (tester) async {
     SharedPreferences.setMockInitialValues({});
     await SettingsService.instance.init();
 
     await tester.pumpWidget(const PrivateAgentApp());
     await tester.pumpAndSettle();
 
+    expect(find.text('Sprache auswählen'), findsOneWidget);
+    expect(find.text('Deutsch'), findsOneWidget);
+    expect(find.text('English'), findsOneWidget);
+    expect(find.text('Türkçe'), findsOneWidget);
+    expect(find.text('Lerne J.A.R.V.I.S. kennen'), findsNothing);
+    expect(find.text('Meet J.A.R.V.I.S.'), findsNothing);
+  });
+
+  testWidgets(
+      'language choice is stored, onboarding follows, and the choice survives a restart',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = SettingsService.instance;
+    await settings.init();
+
+    await tester.pumpWidget(const PrivateAgentApp());
+    await tester.pumpAndSettle();
+
+    // Continue stays disabled until a language is selected.
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNull,
+    );
+
+    await tester.tap(find.text('English'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(settings.appLanguage, 'en');
+    expect(settings.languageSelectionComplete, isTrue);
+    // The previous onboarding stays reachable after the language step.
     expect(find.text('Meet J.A.R.V.I.S.'), findsOneWidget);
     expect(find.text('Continue'), findsOneWidget);
+
+    // Simulate an app restart with the same persisted preferences.
+    await tester.pumpWidget(const SizedBox.shrink());
+    settings.resetForTests();
+    await settings.init();
+    await tester.pumpWidget(const PrivateAgentApp());
+    await tester.pumpAndSettle();
+
+    expect(settings.appLanguage, 'en');
+    expect(find.text('Choose your language'), findsNothing);
+    expect(find.text('Meet J.A.R.V.I.S.'), findsOneWidget);
+  });
+
+  testWidgets('Turkish and German can be chosen and persisted', (tester) async {
+    for (final entry in const {'Türkçe': 'tr', 'Deutsch': 'de'}.entries) {
+      SharedPreferences.setMockInitialValues({});
+      final settings = SettingsService.instance;
+      settings.resetForTests();
+      await settings.init();
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(const PrivateAgentApp());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(entry.key));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+
+      expect(settings.appLanguage, entry.value);
+      expect(settings.languageSelectionComplete, isTrue);
+    }
   });
 
   testWidgets('custom Ollama model survives unrelated settings changes', (
@@ -169,7 +238,7 @@ void main() {
     final settings = SettingsService.instance;
     await settings.init();
 
-    await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
+    await tester.pumpWidget(localizedTestApp(const SettingsScreen()));
     await tester.pumpAndSettle();
 
     // Select the Ollama provider chip (fills the default model).
@@ -239,7 +308,10 @@ void main() {
       expect(settings.model, 'device-auto');
       expect(settings.localFirstPrivacyMode, isTrue);
       expect(settings.jarvisVoice, 'paul');
-      expect(settings.jarvisNeuralVoice, 'en-GB-RyanNeural');
+      // German is the default app language, so the default neural voice is
+      // German and no English voice is selected implicitly.
+      expect(settings.appLanguage, 'de');
+      expect(settings.jarvisNeuralVoice, 'de-DE-ConradNeural');
       // The integrated on-device provider defaults to local/offline speech
       // and therefore must not enable remote Neural Voice by default.
       expect(settings.provider, 'on_device');
@@ -262,6 +334,21 @@ void main() {
       expect(settings.jarvisNeuralVoice, 'en-US-GuyNeural');
       expect(settings.useNeuralVoice, isFalse);
       expect(settings.jarvisWorkflowsEnabled, isFalse);
+
+      // The default voice follows the app language until the user chooses one.
+      SharedPreferences.setMockInitialValues({});
+      settings.resetForTests();
+      await settings.init();
+      await settings.setAppLanguage('en');
+      expect(settings.jarvisNeuralVoice, 'en-GB-RyanNeural');
+      await settings.setAppLanguage('tr');
+      expect(settings.jarvisNeuralVoice, 'tr-TR-AhmetNeural');
+      expect(settings.useNeuralVoice, isFalse);
+
+      // An explicit English choice survives a later language change.
+      await settings.setJarvisNeuralVoice('en-GB-RyanNeural');
+      await settings.setAppLanguage('de');
+      expect(settings.jarvisNeuralVoice, 'en-GB-RyanNeural');
     });
 
     test('JarvisToolsService formats temporal diagnostics', () {

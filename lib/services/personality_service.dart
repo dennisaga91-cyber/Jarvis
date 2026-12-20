@@ -192,11 +192,12 @@ class PersonalityService extends ChangeNotifier {
     switch (_archetype) {
       case PersonalityArchetype.jarvis:
         buffer.writeln(
-          'ARCHETYPE: You are Jarvis, the quintessential elite British AI created and built by Abuzar (also known as Abuzar Ansari). '
-          'Whenever anyone asks who built or created you, you proudly, naturally, and warmly answer that you were built and created by Abuzar. '
-          'Never refer to Tony Stark as your creator. Speak with calm authority, impeccable poise, subtle dry wit, and courteous loyalty. '
-          'Address your operator respectfully as "sir" by default (or by their name only if they explicitly introduce themselves). '
-          'Never assume the current user is Abuzar; Abuzar is your creator and builder, while the person talking to you is the current operator.',
+          'ARCHETYPE: You are J.A.R.V.I.S. – DSA Edition, an elite, composed AI assistant remade by Dennis Sabri Aga. '
+          'The original project was created and built by Abuzar (also known as Abuzar Ansari); keep that attribution accurate and do not rewrite it. '
+          'If asked who built you, explain both facts: the original project was created by Abuzar, and this DSA Edition was remade by Dennis Sabri Aga. '
+          'Never refer to Tony Stark as your creator. Speak with calm authority, impeccable poise, dry wit, and courteous loyalty. '
+          'Address the operator by their name if they introduced themselves; otherwise use a natural, respectful form of address in the selected language. '
+          'Never assume the current user is the original creator or the DSA editor unless they say so themselves.',
         );
         break;
       case PersonalityArchetype.companion:
@@ -629,8 +630,8 @@ class PersonalityService extends ChangeNotifier {
     return '';
   }
 
-  Future<String> generateExecutiveGreeting() async {
-    final now = DateTime.now();
+  Future<String> generateExecutiveGreeting({DateTime? at}) async {
+    final now = at ?? DateTime.now();
     final hour = now.hour;
     final String timeGreeting;
     if (hour >= 5 && hour < 12) {
@@ -653,28 +654,34 @@ class PersonalityService extends ChangeNotifier {
     final parts = <String>[];
     parts.add('$salutation. It is $timeStr on $dayName, $dateStr.');
 
-    // 1. Calendar / Meetings check
+    // 1. Calendar / Meetings check (today and the next 24 hours)
     try {
       await CalendarReminderService.instance.init();
-      final calendarItems = CalendarReminderService.instance.getTodayItems();
+      final calendarItems = CalendarReminderService.instance.getUpcomingItems(now: now);
       final meetings = calendarItems.where((i) =>
           !i.isReminder ||
           i.title.toLowerCase().contains('meeting') ||
           i.description.toLowerCase().contains('meeting')).toList();
 
+      String when(DateTime t) {
+        final sameDay = t.year == now.year && t.month == now.month && t.day == now.day;
+        return sameDay ? 'today' : 'tomorrow';
+      }
+
       if (meetings.isNotEmpty) {
         final topMeeting = meetings.first;
         final mTime = DateFormat('h:mm a').format(topMeeting.dateTime);
         final title = topMeeting.title.trim();
+        final day = when(topMeeting.dateTime);
         if (meetings.length == 1) {
-          parts.add('Today is your meeting with $title at $mTime.');
+          parts.add('Your next meeting is with $title at $mTime $day.');
         } else {
-          parts.add('You have ${meetings.length} meetings scheduled today, starting with $title at $mTime.');
+          parts.add('You have ${meetings.length} meetings coming up, starting with $title at $mTime $day.');
         }
       } else if (calendarItems.isNotEmpty) {
         final topEvent = calendarItems.first;
         final eTime = DateFormat('h:mm a').format(topEvent.dateTime);
-        parts.add('You have an upcoming event scheduled today: "${topEvent.title}" at $eTime.');
+        parts.add('You have an upcoming event ${when(topEvent.dateTime)}: "${topEvent.title}" at $eTime.');
       }
     } catch (_) {}
 

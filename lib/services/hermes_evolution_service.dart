@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'conversational_memory_service.dart';
 import 'personality_service.dart';
+import 'settings_service.dart';
 import 'workflow_service.dart';
 
 /// Manages the Hermes Agent Self-Evolving tri-partite context architecture:
@@ -300,7 +301,24 @@ ${_userMdForActiveProfile()}
 
 === [HERMES CONTEXT: SLOT 3 - AGENT.md] ===
 $agentMd
+
+=== [HERMES CONTEXT: EDITION & LANGUAGE PRECEDENCE] ===
+- Edition: J.A.R.V.I.S. – DSA Edition, remade by Dennis Sabri Aga. The original project creator attribution in SOUL.md stays unchanged; when asked about origin, name both the original creator and the DSA Edition editor. Do not claim that the current user is either unless they say so themselves.
+- Address: use the operator's name when known; "sir" is only a stylistic option in English replies and never forced in German or Turkish.
+- Reply language: ${_languagePrecedenceNote()}
 '''.trim();
+  }
+
+  String _languagePrecedenceNote() {
+    final language = switch (SettingsService.instance.appLanguage) {
+      'de' => 'German',
+      'tr' => 'Turkish',
+      _ => 'British English',
+    };
+    return 'The saved app language ($language) is the default for all replies. '
+        'Any "Primary Language" entry in USER.md is informational only and never '
+        'overrides it. A clear request by the user to use another language '
+        'applies to the current conversation only.';
   }
 
   // ---------------------------------------------------------------------------

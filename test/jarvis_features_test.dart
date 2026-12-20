@@ -41,7 +41,6 @@ import 'package:private_agent/services/system_diagnostics_service.dart';
 import 'package:private_agent/services/todo_service.dart';
 import 'package:private_agent/services/vision_perception_service.dart';
 import 'package:private_agent/services/workflow_service.dart';
-import 'package:intl/intl.dart';
 
 final Map<String, String> _secureStorageValues = <String, String>{};
 
@@ -403,12 +402,26 @@ void main() {
   });
 
   group('AI language behavior', () {
-    test('Chat prompts require replies in the user language', () {
-      final prompt = AiService.instance.buildChatSystemPrompt(
-        'Hallo Jarvis, wie geht es dir?',
-      );
-      expect(prompt, contains("same language as the user's latest message"));
-      expect(prompt, contains('natural, fluent German'));
+    test('Chat prompts follow the saved app language, overrides stay temporary',
+        () async {
+      final settings = SettingsService.instance;
+      await settings.init();
+      const expected = {
+        'de': 'natural, fluent German',
+        'en': 'natural, fluent British English',
+        'tr': 'natural, fluent Turkish',
+      };
+      for (final entry in expected.entries) {
+        await settings.setAppLanguage(entry.key);
+        final prompt = AiService.instance
+            .buildChatSystemPrompt('Hallo Jarvis, wie geht es dir?');
+        expect(prompt, contains(entry.value));
+        // Persona, memory and Hermes context must not replace the rule.
+        expect(prompt, contains('saved app language'));
+        expect(prompt, contains('applies only to that response'));
+        expect(prompt, contains('must not change the saved app language'));
+        expect(settings.appLanguage, entry.key);
+      }
     });
   });
 
@@ -875,34 +888,7 @@ void main() {
       expect(answer.toLowerCase(), isNot(contains('tony stark')));
     });
 
-    test('Executive greeting synthesizes date, time, meetings, and tasks', () async {
-      final personality = PersonalityService.instance;
-      await HermesEvolutionService.instance.updateUser('''
-# User Profile
-- Name: Abuzar
-- Identity: Primary Operator
-''');
-      await CalendarReminderService.instance.init();
-      await TodoService.instance.init();
-
-      // Add a test meeting
-      await CalendarReminderService.instance.addItem(
-        title: 'Jack',
-        description: 'Meeting with Jack',
-        dateTime: DateTime.now().add(const Duration(hours: 2)),
-        durationMinutes: 30,
-        isReminder: false,
-      );
-
-      // Add a test task
-      await TodoService.instance.addTask('Prepare quarterly analysis', priority: TodoPriority.high);
-
-      final greeting = await personality.generateExecutiveGreeting();
-      expect(greeting, contains('Abuzar'));
-      expect(greeting.toLowerCase(), contains('meeting'));
-      expect(greeting, contains('Prepare quarterly analysis'));
-      expect(greeting, contains('to-do'));
-    });
+    // Executive greeting scenarios: see test/executive_greeting_test.dart.
 
     test('Dynamic News, Web Search, and Sentry Protocol acknowledgments are condition-aware', () {
       final personality = PersonalityService.instance;
