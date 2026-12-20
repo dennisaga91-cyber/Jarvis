@@ -179,6 +179,7 @@ class OnDeviceAiManager(context: Context) :
     @Volatile private var engineModelId: String? = null
     @Volatile private var activeBackend = "not loaded"
     @Volatile private var lastError: String? = null
+    @Volatile private var verifiedModelFingerprint: String? = null
     @Volatile private var eventSink: EventChannel.EventSink? = null
 
     private val selectedVariant: ModelVariant
@@ -322,8 +323,15 @@ class OnDeviceAiManager(context: Context) :
             try {
                 modelDirectory.mkdirs()
                 if (targetModelFile.isFile && targetModelFile.length() >= variant.minimumBytes) {
-                    postSuccess(result, statusSnapshot())
-                    return@execute
+                    emitProgress("verifying", targetModelFile.length(), targetModelFile.length())
+                    if (verifyModelIntegrity(variant, targetModelFile)) {
+                        lastError = null
+                        postSuccess(result, statusSnapshot())
+                        return@execute
+                    }
+                    if (!targetModelFile.delete()) {
+                        throw IllegalStateException("The installed model failed its integrity check and could not be removed.")
+                    }
                 }
 
                 val freeBytes = StatFs(appContext.filesDir.absolutePath).availableBytes
@@ -429,9 +437,36 @@ class OnDeviceAiManager(context: Context) :
             if (!partialFile.renameTo(finalFile)) {
                 throw IllegalStateException("Could not finalize the verified model file.")
             }
+            rememberVerifiedModel(finalFile)
         } finally {
             connection.disconnect()
         }
+    }
+
+
+    /**
+     * Avoids hashing a multi-gigabyte model before every prompt. A file is
+     * verified once per process for its exact path, byte length and mtime.
+     * Downloads are verified before being renamed into place.
+     */
+    private fun modelFingerprint(file: File): String =
+        "${file.absolutePath}:${file.length()}:${file.lastModified()}"
+
+    private fun rememberVerifiedModel(file: File) {
+        verifiedModelFingerprint = modelFingerprint(file)
+    }
+
+    private fun verifyModelIntegrity(variant: ModelVariant, file: File): Boolean {
+        if (!file.isFile || file.length() < variant.minimumBytes) return false
+        val fingerprint = modelFingerprint(file)
+        if (verifiedModelFingerprint == fingerprint) return true
+        val valid = sha256(file).equals(variant.sha256, ignoreCase = true)
+        if (valid) {
+            verifiedModelFingerprint = fingerprint
+        } else {
+            verifiedModelFingerprint = null
+        }
+        return valid
     }
 
     private fun sha256(file: File): String {
@@ -450,15 +485,14 @@ class OnDeviceAiManager(context: Context) :
     private fun generate(call: MethodCall, result: MethodChannel.Result) {
         val arguments = call.arguments as? Map<*, *>
         val userMessage = arguments?.get("message")?.toString()?.trim().orEmpty()
-        if (userMessage.isEmpty()) {
-            result.error("EMPTY_PROMPT", "The message is empty.", null)
-            return
-        }
-
         val systemPrompt = arguments?.get("systemPrompt")?.toString().orEmpty()
         val rawHistory = arguments?.get("history") as? List<*> ?: emptyList<Any>()
         val imageBase64 = arguments?.get("imageBase64")?.toString()?.trim().orEmpty()
         val audioBase64 = arguments?.get("audioBase64")?.toString()?.trim().orEmpty()
+        if (userMessage.isEmpty() && imageBase64.isEmpty() && audioBase64.isEmpty()) {
+            result.error("EMPTY_PROMPT", "The message and attached media are empty.", null)
+            return
+        }
 
         inferenceExecutor.execute {
             try {
@@ -468,6 +502,13 @@ class OnDeviceAiManager(context: Context) :
                     throw IllegalStateException(
                         "The local ${variant.name} model is not installed yet. Open Settings → AI Intelligence Engine " +
                             "and download the selected on-device model first."
+                    )
+                }
+                if (!verifyModelIntegrity(variant, currentModelFile)) {
+                    closeEngine()
+                    currentModelFile.delete()
+                    throw IllegalStateException(
+                        "The installed ${variant.name} model failed its SHA-256 integrity check and was removed. Download it again from Settings."
                     )
                 }
 
@@ -649,6 +690,7 @@ class OnDeviceAiManager(context: Context) :
                     throw IllegalStateException("Could not delete the installed model.")
                 }
                 if (partial.exists()) partial.delete()
+                verifiedModelFingerprint = null
                 mainHandler.post { result.success(statusSnapshot()) }
             } catch (error: Exception) {
                 mainHandler.post {
