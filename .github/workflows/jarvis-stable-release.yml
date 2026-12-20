@@ -115,6 +115,7 @@ jobs:
               -alias "$ANDROID_RELEASE_KEY_ALIAS" |
             openssl dgst -sha256 -binary | xxd -p -c 256 | tr '[:upper:]' '[:lower:]'
           )"
+          export APK_NAME APK_SHA256 SIGNER_SHA256 VERSION_NAME VERSION_CODE
           python3 - <<'PY'
           import json, os
           manifest = {
@@ -136,9 +137,6 @@ jobs:
         env:
           VERSION_NAME: ${{ steps.release-version.outputs.version_name }}
           VERSION_CODE: ${{ steps.release-version.outputs.version_code }}
-          APK_NAME: JARVIS-${{ steps.release-version.outputs.version_name }}-${{ steps.release-version.outputs.version_code }}.apk
-          APK_SHA256: ${{ steps.release-assets.outputs.apk_sha256 }}
-          SIGNER_SHA256: ${{ steps.release-assets.outputs.signer_sha256 }}
 
       - name: Publish GitHub Release and update assets
         env:
