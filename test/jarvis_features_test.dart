@@ -185,6 +185,7 @@ void main() {
     _mockOnDeviceVision = true;
     _mockOnDeviceAudio = true;
     SharedPreferences.setMockInitialValues({});
+    SettingsService.instance.resetForTests();
   });
 
   group('Feature 1: Conversational Memory & Learning', () {
@@ -1397,9 +1398,12 @@ void main() {
       );
 
       expect(result, 'Local multimodal response');
-      expect(_onDeviceAiCalls, hasLength(1));
+      final generateCalls = _onDeviceAiCalls
+          .where((call) => call.method == 'generate')
+          .toList();
+      expect(generateCalls, hasLength(1));
       final arguments = Map<String, dynamic>.from(
-        _onDeviceAiCalls.single.arguments as Map,
+        generateCalls.single.arguments as Map,
       );
       expect(arguments['message'], 'Describe the object in this photo.');
       expect(arguments['imageBase64'], 'aGVsbG8=');
@@ -1416,8 +1420,12 @@ void main() {
       );
 
       expect(result, 'Local multimodal response');
+      final generateCalls = _onDeviceAiCalls
+          .where((call) => call.method == 'generate')
+          .toList();
+      expect(generateCalls, hasLength(1));
       final arguments = Map<String, dynamic>.from(
-        _onDeviceAiCalls.single.arguments as Map,
+        generateCalls.single.arguments as Map,
       );
       expect(arguments['message'], isEmpty);
       expect(arguments['imageBase64'], 'aGVsbG8=');
@@ -1454,9 +1462,12 @@ void main() {
       );
 
       expect(result, 'Local multimodal response');
-      expect(_onDeviceAiCalls, hasLength(1));
+      final generateCalls = _onDeviceAiCalls
+          .where((call) => call.method == 'generate')
+          .toList();
+      expect(generateCalls, hasLength(1));
       final arguments = Map<String, dynamic>.from(
-        _onDeviceAiCalls.single.arguments as Map,
+        generateCalls.single.arguments as Map,
       );
       expect(arguments['message'], 'Transcribe the spoken words.');
       expect(arguments['audioBase64'], 'YXVkaW8=');
