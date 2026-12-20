@@ -160,12 +160,24 @@ jobs:
             exit 1
           fi
           signer_sha256="$(
-            "$apksigner" verify --print-certs "$source_apk" 2>&1 |
-            sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' |
-            tr -d '\r:' | tr '[:upper:]' '[:lower:]'
+            keytool -exportcert \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storepass android \
+              -alias androiddebugkey |
+            openssl dgst -sha256 -binary | xxd -p -c 256 |
+            tr '[:upper:]' '[:lower:]'
           )"
           [[ "$signer_sha256" =~ ^[a-f0-9]{64}$ ]] || {
-            echo "::error::Could not verify the preview APK signing certificate."
+            echo "::error::Could not calculate the preview signing certificate digest."
+            exit 1
+          }
+          signer_output="$("$apksigner" verify --print-certs "$source_apk" 2>&1)"
+          normalized_signer_output="$(
+            printf '%s' "$signer_output" |
+            tr -d ':\r' | tr '[:upper:]' '[:lower:]'
+          )"
+          [[ "$normalized_signer_output" == *"$signer_sha256"* ]] || {
+            echo "::error::Preview APK signer differs from the CI preview key."
             exit 1
           }
           delivery="$RUNNER_TEMP/jarvis-preview-delivery"
