@@ -228,6 +228,7 @@ void main() {
 
       expect(settings.jarvisAlwaysOn, isTrue);
       expect(settings.provider, 'on_device');
+      expect(settings.model, 'gemma-4-E4B-it');
       expect(settings.localFirstPrivacyMode, isTrue);
       expect(settings.jarvisVoice, 'paul');
       expect(settings.jarvisNeuralVoice, 'en-GB-RyanNeural');
