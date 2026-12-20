@@ -355,9 +355,8 @@ wh_menu() {
     printf ' 8) DSA Dashboard Hub öffnen\n'
     printf ' 9) MediaForge öffnen\n'
     printf '10) BuchWerkstatt öffnen\n'
-    printf '11) Synapse öffnen\n'
-    printf '12) Hilfe öffnen\n'
-    printf '13) Diagnose anzeigen\n'
+    printf '11) Hilfe öffnen\n'
+    printf '12) Diagnose anzeigen\n'
     printf ' 0) Menü schließen\n\n'
     printf 'Auswahl: '
     read -r choice || return 0
@@ -372,9 +371,8 @@ wh_menu() {
       8) bash "$WH_SHORTCUTS/JARVIS HUB - DSA Hub" ;;
       9) bash "$WH_SHORTCUTS/JARVIS HUB - MediaForge" ;;
       10) bash "$WH_SHORTCUTS/JARVIS HUB - BuchWerkstatt" ;;
-      11) bash "$WH_SHORTCUTS/JARVIS HUB - Synapse" ;;
-      12) wh_show_help ;;
-      13) wh_diagnose ;;
+      11) wh_show_help ;;
+      12) wh_diagnose ;;
       0) return 0 ;;
       *) wh_error "Ungültige Auswahl." ;;
     esac
