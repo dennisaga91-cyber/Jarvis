@@ -25,7 +25,7 @@ Die Lösung ist erst nach einem erfolgreichen Android-Build und einem Starttest 
 
 Dateien: `settings_service.dart`, `settings_screen.dart`, `ai_service.dart`
 
-- Der integrierte lokale Anbieter **Gemma 4 E2B** ist die Standardauswahl. Der Modell-Download wird erst nach ausdrücklichem Start in den Einstellungen ausgelöst.
+- Der integrierte lokale Anbieter ist standardmäßig ausgewählt. Die konkrete Modellvariante wird anhand des vom Android-System gemeldeten physischen RAMs empfohlen: SmolLM2 360M für 4–6 GB, Gemma 4 E2B für 6–9 GB, Gemma 4 E4B ab 9 GB. Modell-Downloads beginnen erst nach ausdrücklichem Start in den Einstellungen.
 - Zusätzlich gibt es getrennte Cloud-Presets für kostenlose Tarife (Groq Free, OpenRouter Free und Gemini Free) und nutzungsabhängige bezahlte APIs (DeepSeek, OpenAI, Gemini Paid und Groq Developer).
 - Die Einstellungen zeigen Abo- bzw. API-Abrechnungsmodell, Usage-Preise, Kontingente, Datenschutzhinweise, offizielle Preis-/Limitseiten und den Prüfstand der Preisinformationen.
 - Ein ChatGPT-, Gemini- oder anderes Verbraucher-Abo wird nicht mit der jeweiligen API-Abrechnung gleichgesetzt.

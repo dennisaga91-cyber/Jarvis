@@ -197,9 +197,9 @@ class SettingsService extends ChangeNotifier {
   static const Map<String, ({String label, String baseUrl, String model})>
   providers = {
     'on_device': (
-      label: 'On-device AI · Gemma 4 E4B',
+      label: 'On-device AI · RAM-adaptives Profil',
       baseUrl: '',
-      model: 'gemma-4-E4B-it',
+      model: 'device-auto',
     ),
     'groq_free': (
       label: 'Groq · Free tier',

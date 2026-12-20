@@ -120,8 +120,9 @@ class OnDeviceAiManager(context: Context) :
     private val modelPreferences = appContext.getSharedPreferences(MODEL_PREFERENCES, Context.MODE_PRIVATE)
     private val totalRamBytes: Long = detectTotalRamBytes()
     private val recommendedDefaultModelId: String = when {
-        totalRamBytes in 1 until COMPACT_PROFILE_MAX_RAM_BYTES -> COMPACT_MODEL_ID
-        totalRamBytes in COMPACT_PROFILE_MAX_RAM_BYTES until BALANCED_PROFILE_MAX_RAM_BYTES -> "gemma4_e2b"
+        totalRamBytes <= 0L -> "gemma4_e2b"
+        totalRamBytes < COMPACT_PROFILE_MAX_RAM_BYTES -> COMPACT_MODEL_ID
+        totalRamBytes < BALANCED_PROFILE_MAX_RAM_BYTES -> "gemma4_e2b"
         else -> DEFAULT_MODEL_ID
     }
     @Volatile private var selectedModelId: String = run {
@@ -165,10 +166,10 @@ class OnDeviceAiManager(context: Context) :
         totalRamBytes <= 0L || totalRamBytes >= variant.minimumRamBytes
 
     private fun deviceProfileName(): String = when {
-        totalRamBytes in 1 until COMPACT_PROFILE_MAX_RAM_BYTES -> "RAM-sparend · 4–6 GB"
-        totalRamBytes in COMPACT_PROFILE_MAX_RAM_BYTES until BALANCED_PROFILE_MAX_RAM_BYTES -> "Ausgewogen · 6–9 GB"
-        totalRamBytes >= BALANCED_PROFILE_MAX_RAM_BYTES -> "Leistungsstark · 9 GB+"
-        else -> "RAM-Profil nicht ermittelbar"
+        totalRamBytes <= 0L -> "RAM-Profil nicht ermittelbar · sichere E2B-Auswahl"
+        totalRamBytes < COMPACT_PROFILE_MAX_RAM_BYTES -> "RAM-sparend · 4–6 GB"
+        totalRamBytes < BALANCED_PROFILE_MAX_RAM_BYTES -> "Ausgewogen · 6–9 GB"
+        else -> "Leistungsstark · 9 GB+"
     }
 
     private fun minimumRamLabel(bytes: Long): String =
@@ -494,7 +495,7 @@ class OnDeviceAiManager(context: Context) :
                         "assistant" -> Message.model(content)
                         else -> null
                     }
-                }.takeLast(12)
+                }.takeLast(if (variant.id == COMPACT_MODEL_ID) 4 else 12)
 
                 val config = ConversationConfig(
                     systemInstruction = Contents.of(
@@ -507,7 +508,8 @@ class OnDeviceAiManager(context: Context) :
                         topK = 10,
                         topP = 0.9,
                         temperature = 0.45
-                    )
+                    ),
+                    maxOutputToken = if (variant.id == COMPACT_MODEL_ID) 384 else null
                 )
 
                 val mediaContents = mutableListOf<Content>()
@@ -560,6 +562,7 @@ class OnDeviceAiManager(context: Context) :
                 EngineConfig(
                     modelPath = modelFile.absolutePath,
                     backend = Backend.CPU(threadCount = 2),
+                    maxNumTokens = 2048,
                     cacheDir = cachePath
                 )
             )
