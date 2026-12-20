@@ -139,6 +139,15 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                   ),
               ],
             ),
+            if (_installed != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Installiert: ${_installed!.versionName} · Build ${_installed!.versionCode}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             Text(
               _message,
