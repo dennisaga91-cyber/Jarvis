@@ -1,5 +1,6 @@
 package com.privateagent.private_agent
 
+import android.app.ActivityManager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -46,6 +47,10 @@ class OnDeviceAiManager(context: Context) :
         private const val MODEL_PREFERENCES = "jarvis_on_device_ai"
         private const val SELECTED_MODEL_KEY = "selected_model_id"
         private const val DEFAULT_MODEL_ID = "gemma4_e4b"
+        private const val COMPACT_MODEL_ID = "smollm2_360m"
+        private const val GIB = 1024L * 1024L * 1024L
+        private const val COMPACT_PROFILE_MAX_RAM_BYTES = 6L * GIB
+        private const val BALANCED_PROFILE_MAX_RAM_BYTES = 9L * GIB
 
         private data class ModelVariant(
             val id: String,
@@ -56,7 +61,10 @@ class OnDeviceAiManager(context: Context) :
             val minimumBytes: Long,
             val requiredFreeBytes: Long,
             val downloadSizeLabel: String,
-            val description: String
+            val description: String,
+            val minimumRamBytes: Long,
+            val supportsVision: Boolean,
+            val supportsAudio: Boolean
         )
 
         // Both models are official LiteRT-LM exports. The selected E4B model is
@@ -72,7 +80,10 @@ class OnDeviceAiManager(context: Context) :
                 minimumBytes = 2_300_000_000L,
                 requiredFreeBytes = 3_250_000_000L,
                 downloadSizeLabel = "ca. 2,48 GB",
-                description = "Kleiner und speichersparender"
+                description = "Ausgewogen · Text, Bild und Audio",
+                minimumRamBytes = 6L * GIB,
+                supportsVision = true,
+                supportsAudio = true
             ),
             ModelVariant(
                 id = "gemma4_e4b",
@@ -83,21 +94,85 @@ class OnDeviceAiManager(context: Context) :
                 minimumBytes = 3_500_000_000L,
                 requiredFreeBytes = 4_500_000_000L,
                 downloadSizeLabel = "ca. 3,66 GB",
-                description = "Leistungsstärker · empfohlene Standardwahl"
+                description = "Leistungsstärkstes lokales Profil · Text, Bild und Audio",
+                minimumRamBytes = 9L * GIB,
+                supportsVision = true,
+                supportsAudio = true
+            ),
+            ModelVariant(
+                id = "smollm2_360m",
+                name = "SmolLM2 360M",
+                fileName = "SmolLM2_360M_instruct.litertlm",
+                url = "https://huggingface.co/litert-community/SmolLM2-360M-Instruct/resolve/507c99c/SmolLM2_360M_instruct.litertlm",
+                sha256 = "8e2834da211b439751af968ed650febdde5a8cb8d88bc6c1a3059f049caa5c2e",
+                minimumBytes = 350_000_000L,
+                requiredFreeBytes = 700_000_000L,
+                downloadSizeLabel = "ca. 374 MB",
+                description = "RAM-sparsam · ideal für Geräte mit 4 GB RAM · nur Text",
+                minimumRamBytes = 3L * GIB,
+                supportsVision = false,
+                supportsAudio = false
             )
         )
     }
 
     private val appContext = context.applicationContext
     private val modelPreferences = appContext.getSharedPreferences(MODEL_PREFERENCES, Context.MODE_PRIVATE)
-    @Volatile private var selectedModelId: String =
-        modelPreferences.getString(SELECTED_MODEL_KEY, DEFAULT_MODEL_ID) ?: DEFAULT_MODEL_ID
+    private val totalRamBytes: Long = detectTotalRamBytes()
+    private val recommendedDefaultModelId: String = when {
+        totalRamBytes in 1 until COMPACT_PROFILE_MAX_RAM_BYTES -> COMPACT_MODEL_ID
+        totalRamBytes in COMPACT_PROFILE_MAX_RAM_BYTES until BALANCED_PROFILE_MAX_RAM_BYTES -> "gemma4_e2b"
+        else -> DEFAULT_MODEL_ID
+    }
+    @Volatile private var selectedModelId: String = run {
+        val savedId = modelPreferences.getString(SELECTED_MODEL_KEY, null)
+        val savedVariant = MODEL_VARIANTS.firstOrNull { it.id == savedId }
+        if (savedVariant != null && totalRamBytes > 0L &&
+            totalRamBytes < savedVariant.minimumRamBytes
+        ) {
+            // Keep downloaded larger models on disk, but do not select them
+            // automatically on a device with insufficient physical RAM.
+            recommendedDefaultModelId
+        } else {
+            savedVariant?.id ?: recommendedDefaultModelId
+        }
+    }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val inferenceExecutor = Executors.newSingleThreadExecutor()
     private val downloadExecutor = Executors.newSingleThreadExecutor()
     private val downloadRunning = AtomicBoolean(false)
 
     private val modelDirectory = File(appContext.filesDir, MODEL_DIRECTORY)
+
+    init {
+        if (modelPreferences.getString(SELECTED_MODEL_KEY, null) != selectedModelId) {
+            modelPreferences.edit().putString(SELECTED_MODEL_KEY, selectedModelId).apply()
+        }
+    }
+
+    private fun detectTotalRamBytes(): Long {
+        return try {
+            val manager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val memoryInfo = ActivityManager.MemoryInfo()
+            manager.getMemoryInfo(memoryInfo)
+            memoryInfo.totalMem
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    private fun isCompatibleWithDevice(variant: ModelVariant): Boolean =
+        totalRamBytes <= 0L || totalRamBytes >= variant.minimumRamBytes
+
+    private fun deviceProfileName(): String = when {
+        totalRamBytes in 1 until COMPACT_PROFILE_MAX_RAM_BYTES -> "RAM-sparend · 4–6 GB"
+        totalRamBytes in COMPACT_PROFILE_MAX_RAM_BYTES until BALANCED_PROFILE_MAX_RAM_BYTES -> "Ausgewogen · 6–9 GB"
+        totalRamBytes >= BALANCED_PROFILE_MAX_RAM_BYTES -> "Leistungsstark · 9 GB+"
+        else -> "RAM-Profil nicht ermittelbar"
+    }
+
+    private fun minimumRamLabel(bytes: Long): String =
+        (bytes / GIB).toString() + " GiB RAM"
 
     @Volatile private var engine: Engine? = null
     @Volatile private var engineModelId: String? = null
@@ -157,11 +232,23 @@ class OnDeviceAiManager(context: Context) :
                 "downloadSizeLabel" to item.downloadSizeLabel,
                 "installed" to (file.isFile && file.length() >= item.minimumBytes),
                 "sizeBytes" to if (file.isFile) file.length() else 0L,
-                "requiredFreeBytes" to item.requiredFreeBytes
+                "requiredFreeBytes" to item.requiredFreeBytes,
+                "minimumRamBytes" to item.minimumRamBytes,
+                "minimumRamLabel" to minimumRamLabel(item.minimumRamBytes),
+                "compatibleWithDevice" to isCompatibleWithDevice(item),
+                "recommendedForDevice" to (item.id == recommendedDefaultModelId),
+                "supportsVision" to item.supportsVision,
+                "supportsAudio" to item.supportsAudio
             )
         }
         return mapOf(
             "selectedModelId" to variant.id,
+            "recommendedModelId" to recommendedDefaultModelId,
+            "deviceProfileName" to deviceProfileName(),
+            "deviceRamBytes" to totalRamBytes,
+            "deviceRamMb" to if (totalRamBytes > 0L) totalRamBytes / (1024L * 1024L) else 0L,
+            "supportsVision" to variant.supportsVision,
+            "supportsAudio" to variant.supportsAudio,
             "modelName" to variant.name,
             "modelFileName" to variant.fileName,
             "modelInstalled" to (currentModelFile.isFile && currentModelFile.length() >= variant.minimumBytes),
@@ -189,6 +276,15 @@ class OnDeviceAiManager(context: Context) :
             result.error("DOWNLOAD_BUSY", "Wait until the current model download has finished before switching models.", null)
             return
         }
+        if (!isCompatibleWithDevice(variant)) {
+            result.error(
+                "INSUFFICIENT_RAM",
+                "${variant.name} requires at least ${minimumRamLabel(variant.minimumRamBytes)}. " +
+                    "This device profile recommends ${recommendedDefaultModelId}.",
+                statusSnapshot()
+            )
+            return
+        }
         inferenceExecutor.execute {
             try {
                 closeEngine()
@@ -211,6 +307,15 @@ class OnDeviceAiManager(context: Context) :
         }
 
         val variant = selectedVariant
+        if (!isCompatibleWithDevice(variant)) {
+            downloadRunning.set(false)
+            result.error(
+                "INSUFFICIENT_RAM",
+                "${variant.name} is not recommended for this device. Choose ${recommendedDefaultModelId} instead.",
+                statusSnapshot()
+            )
+            return
+        }
         val targetModelFile = modelFile(variant)
         downloadExecutor.execute {
             try {
@@ -365,6 +470,19 @@ class OnDeviceAiManager(context: Context) :
                     )
                 }
 
+                if (imageBase64.isNotEmpty() && !variant.supportsVision) {
+                    throw IllegalStateException(
+                        "${variant.name} is the RAM-saving text-only model. " +
+                            "Select Gemma 4 E2B/E4B for local image analysis or use a cloud vision provider."
+                    )
+                }
+                if (audioBase64.isNotEmpty() && !variant.supportsAudio) {
+                    throw IllegalStateException(
+                        "${variant.name} is the RAM-saving text-only model. " +
+                            "Select Gemma 4 E2B/E4B for local audio input."
+                    )
+                }
+
                 val activeEngine = ensureEngine(variant, currentModelFile)
                 val initialMessages = rawHistory.mapNotNull { entry ->
                     val item = entry as? Map<*, *> ?: return@mapNotNull null
@@ -434,6 +552,30 @@ class OnDeviceAiManager(context: Context) :
         }
 
         val cachePath = appContext.cacheDir.absolutePath
+
+        // The compact 360M profile intentionally uses CPU with two threads and
+        // does not initialize GPU/vision/audio delegates on 4GB-class tablets.
+        if (!variant.supportsVision && !variant.supportsAudio) {
+            val compactEngine = Engine(
+                EngineConfig(
+                    modelPath = modelFile.absolutePath,
+                    backend = Backend.CPU(threadCount = 2),
+                    cacheDir = cachePath
+                )
+            )
+            try {
+                compactEngine.initialize()
+                engine = compactEngine
+                engineModelId = variant.id
+                activeBackend = "CPU (2 Threads · RAM-sparend, Text)"
+                lastError = null
+                return compactEngine
+            } catch (error: Exception) {
+                lastError = "Compact CPU model initialization failed: ${error.message}"
+                throw IllegalStateException(lastError, error)
+            }
+        }
+
         val gpuEngine = Engine(
             EngineConfig(
                 modelPath = modelFile.absolutePath,

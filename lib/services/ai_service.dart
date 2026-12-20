@@ -799,6 +799,19 @@ class AiService {
     if (prompt.isEmpty && imageBase64 == null && audioBase64 == null) {
       throw const AiException('The local multimodal request contains no text or media.');
     }
+    if (imageBase64 != null || audioBase64 != null) {
+      final status = await getOnDeviceStatus();
+      if (imageBase64 != null && status['supportsVision'] != true) {
+        throw const AiException(
+          'The selected local model is text-only. Select Gemma 4 E2B/E4B for on-device image analysis.',
+        );
+      }
+      if (audioBase64 != null && status['supportsAudio'] != true) {
+        throw const AiException(
+          'The selected local model is text-only. Select Gemma 4 E2B/E4B for on-device audio input.',
+        );
+      }
+    }
     final history = conversationMessages
         .take(lastUserIndex)
         .where((item) => item['role'] == 'user' || item['role'] == 'assistant')
