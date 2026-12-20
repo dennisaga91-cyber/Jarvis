@@ -89,14 +89,14 @@ jobs:
       - name: Build universal Android APK
         id: apk
         if: ${{ always() && steps.pubget.outcome == 'success' }}
-        run: flutter build apk --release --no-pub
+        run: flutter build apk --flavor preview --release --no-pub
 
       - name: Upload APK artifact
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: Jarvis-Android-APK-${{ github.run_number }}
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: Jarvis-Android-Preview-APK-${{ github.run_number }}
+          path: build/app/outputs/flutter-apk/app-preview-release.apk
           if-no-files-found: warn
           retention-days: 14
 
