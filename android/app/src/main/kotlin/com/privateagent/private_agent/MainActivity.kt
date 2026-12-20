@@ -866,6 +866,34 @@ class MainActivity : FlutterActivity() {
                             )
                         }
 
+                        val apkPackageInfo = packageManager.getPackageArchiveInfo(
+                            apkFile.path,
+                            0
+                        ) ?: throw SecurityException("The downloaded APK has no readable package manifest.")
+                        require(apkPackageInfo.packageName == packageName) {
+                            "The downloaded APK does not belong to this installed JARVIS package."
+                        }
+                        val installedPackageInfo = packageManager.getPackageInfo(packageName, 0)
+                        val apkVersionCode = if (
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                        ) {
+                            apkPackageInfo.longVersionCode
+                        } else {
+                            @Suppress("DEPRECATION")
+                            apkPackageInfo.versionCode.toLong()
+                        }
+                        val installedVersionCode = if (
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                        ) {
+                            installedPackageInfo.longVersionCode
+                        } else {
+                            @Suppress("DEPRECATION")
+                            installedPackageInfo.versionCode.toLong()
+                        }
+                        require(apkVersionCode > installedVersionCode) {
+                            "The downloaded APK is not a newer version of the installed JARVIS app."
+                        }
+
                         val contentUri = FileProvider.getUriForFile(
                             this,
                             "$packageName.fileprovider",
