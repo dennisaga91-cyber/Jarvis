@@ -362,7 +362,7 @@ wh_diagnose() {
   find "$WH_SHORTCUTS" -maxdepth 2 -type f ! -name 'JARVIS HUB*' \
     \( -iname '*blender*' -o -iname '*soul*mon*' \) -print 2>/dev/null || true
   printf '\n-- App-Pakete --\n'
-  wh_package_list | grep -Ei 'media.?forge|buch.?werkstatt|synapse|blender' || echo 'Keine passenden Paketnamen automatisch gefunden.'
+  wh_package_list | grep -Ei 'media.?forge|buch.?werkstatt|blender|jarvis|private.?agent' || echo 'Keine passenden Paketnamen automatisch gefunden.'
   printf '\n-- Gemeinsamer Speicher --\n'
   [[ -d "$WH_HOME/storage/shared" ]] && echo '[OK] erreichbar' || echo '[--] nicht verknüpft; bei Bedarf: termux-setup-storage'
   printf '\nDiagnose beendet. Es wurden keine Dateien geändert.\n'
