@@ -65,9 +65,12 @@ JARVIS HUB - JARVIS Dev
   lesende Prüfung gedacht, nicht für Codeänderungen.
 
 JARVIS HUB - JARVIS App
-  Öffnet die installierte JARVIS-Android-App. Der Hub erkennt übliche
-  Paketnamen mit "jarvis" bzw. "privateagent". Falls mehrere Treffer
-  erscheinen, JARVIS_PACKAGE in config.sh setzen.
+  Öffnet die installierte JARVIS-Android-App. Wenn Stable und Preview
+  installiert sind, wird Stable bevorzugt; wenn nur Preview vorhanden ist,
+  wird Preview gestartet. Ein Stable-Update mit gleicher Paket-ID ersetzt
+  die installierte Version über Androids Installer, und diese Kachel startet
+  danach automatisch die aktualisierte App. Bei abweichender Paket-ID
+  JARVIS_PACKAGE in config.sh setzen.
 
 JARVIS HUB - Blender
   Sucht einen bereits vorhandenen Shortcut, dessen Dateiname "blender"
