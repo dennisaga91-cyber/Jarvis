@@ -1405,6 +1405,43 @@ void main() {
       expect(arguments['imageBase64'], 'aGVsbG8=');
     });
 
+    test('Routes image-only local input without requiring a text prompt', () async {
+      final settings = SettingsService.instance;
+      await settings.init();
+      await settings.setProvider('on_device');
+
+      final result = await AiService.instance.completeMultimodal(
+        prompt: '',
+        base64Image: 'data:image/jpeg;base64,aGVsbG8=',
+      );
+
+      expect(result, 'Local multimodal response');
+      final arguments = Map<String, dynamic>.from(
+        _onDeviceAiCalls.single.arguments as Map,
+      );
+      expect(arguments['message'], isEmpty);
+      expect(arguments['imageBase64'], 'aGVsbG8=');
+    });
+
+    test('Routes audio-only local input without requiring a text prompt', () async {
+      final settings = SettingsService.instance;
+      await settings.init();
+      await settings.setProvider('on_device');
+
+      final result = await AiService.instance.completeAudioMultimodal(
+        prompt: '',
+        base64Audio: 'data:audio/wav;base64,YXVkaW8=',
+        format: 'wav',
+      );
+
+      expect(result, 'Local multimodal response');
+      final arguments = Map<String, dynamic>.from(
+        _onDeviceAiCalls.single.arguments as Map,
+      );
+      expect(arguments['message'], isEmpty);
+      expect(arguments['audioBase64'], 'YXVkaW8=');
+    });
+
     test('Routes an audio clip through the local model without a cloud provider', () async {
       final settings = SettingsService.instance;
       await settings.init();
