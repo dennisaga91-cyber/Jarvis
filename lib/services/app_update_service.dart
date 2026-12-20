@@ -89,10 +89,11 @@ class JarvisUpdateService {
       );
     }
 
-    final manifestAsset = assets.whereType<Map>().cast<Map>().firstWhere(
-          (asset) => asset['name'] == 'jarvis-update.json',
-          orElse: () => const {},
-        );
+    final assetMaps = assets.whereType<Map<String, dynamic>>().toList();
+    final manifestAsset = assetMaps.firstWhere(
+      (asset) => asset['name'] == 'jarvis-update.json',
+      orElse: () => const <String, dynamic>{},
+    );
     final manifestUrl = manifestAsset['browser_download_url']?.toString();
     if (manifestUrl == null || manifestUrl.isEmpty) {
       throw const JarvisUpdateException(
@@ -158,10 +159,10 @@ class JarvisUpdateService {
       );
     }
 
-    final apkAsset = assets.whereType<Map>().cast<Map>().firstWhere(
-          (asset) => asset['name'] == apkName,
-          orElse: () => const {},
-        );
+    final apkAsset = assetMaps.firstWhere(
+      (asset) => asset['name'] == apkName,
+      orElse: () => const <String, dynamic>{},
+    );
     final apkUrl = apkAsset['browser_download_url']?.toString() ?? '';
     if (apkUrl.isEmpty) {
       throw const JarvisUpdateException(
