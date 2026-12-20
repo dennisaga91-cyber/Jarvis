@@ -1242,6 +1242,7 @@ void main() {
 
     test('Requires free-tier acknowledgement and blocks unpriced custom endpoints', () async {
       final settings = SettingsService.instance;
+      await settings.init();
       await settings.setProvider('gemini_free');
       expect(settings.freeTierConfirmed, isFalse);
 
