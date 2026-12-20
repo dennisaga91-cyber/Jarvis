@@ -45,6 +45,7 @@ void main() {
   setUp(() async {
     _secureStorageValues.clear();
     SharedPreferences.setMockInitialValues({});
+    SettingsService.instance.resetForTests();
   });
   group('TaskStep parsing', () {
     test('parses a plain JSON object', () {
@@ -118,7 +119,7 @@ void main() {
       expect(settings.apiKey, 'test-api-key');
       final preferences = await SharedPreferences.getInstance();
       expect(preferences.getString('ai_api_key'), isNull);
-      expect(_secureStorageValues['ai_api_key'], 'test-api-key');
+      expect(_secureStorageValues['ai_api_key_openrouter_free'], 'test-api-key');
 
       await settings.setConfirmRiskyActions(false);
       expect(settings.confirmRiskyActions, isTrue);
@@ -228,7 +229,7 @@ void main() {
 
       expect(settings.jarvisAlwaysOn, isTrue);
       expect(settings.provider, 'on_device');
-      expect(settings.model, 'gemma-4-E4B-it');
+      expect(settings.model, 'device-auto');
       expect(settings.localFirstPrivacyMode, isTrue);
       expect(settings.jarvisVoice, 'paul');
       expect(settings.jarvisNeuralVoice, 'en-GB-RyanNeural');
