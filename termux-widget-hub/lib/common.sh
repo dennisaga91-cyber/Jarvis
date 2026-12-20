@@ -93,7 +93,7 @@ wh_launch_jarvis_dev() {
       echo "Der GNOME-Keyring-Entsperrer fehlt. Bitte nicht die Klartextspeicherung wählen."
       exit 1
     fi
-    exec dbus-run-session -- bash -lc "source \"\$HOME/.profile\" 2>/dev/null || true; \"\$HOME/.local/bin/unlock-keyring\" || exit; cd \"\$repo\"; exec copilot --deny-tool=shell --deny-tool=write"
+    exec dbus-run-session -- bash -lc "source \"\$HOME/.profile\" 2>/dev/null || true; \"\$HOME/.local/bin/unlock-keyring\" || exit; cd \"\$HOME/Jarvis-Copilot-Setup\"; exec copilot --deny-tool=shell --deny-tool=write"
   '
 }
 
