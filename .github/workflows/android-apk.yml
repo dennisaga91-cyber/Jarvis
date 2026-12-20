@@ -71,18 +71,35 @@ jobs:
       - name: Run Termux Widget Hub checks
         run: bash termux-widget-hub/tests/syntax-check.sh
 
-      - name: Verify changed Dart formatting
-        run: >-
-          dart format --output=none --set-exit-if-changed
-          lib/services/app_update_service.dart
-          test/app_update_service_test.dart
-
       - name: Prepare local.properties and missing Gradle wrapper
         run: bash tool/prepare_github_actions_android_build.sh
 
       - name: Resolve locked dependencies
         id: pubget
         run: flutter pub get
+
+      - name: Format changed Dart files
+        id: dart-format
+        shell: bash
+        run: |
+          set -euo pipefail
+          dart format lib/services/app_update_service.dart test/app_update_service_test.dart
+          if ! git diff --quiet -- lib/services/app_update_service.dart test/app_update_service_test.dart; then
+            git diff --binary -- lib/services/app_update_service.dart test/app_update_service_test.dart \
+              > "$RUNNER_TEMP/dart-format.patch"
+            echo "::error::Dart formatting changes are required; download the dart-format-patch artifact."
+            exit 1
+          fi
+          : > "$RUNNER_TEMP/dart-format.patch"
+
+      - name: Upload Dart formatting patch
+        if: ${{ always() && steps.dart-format.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: dart-format-patch-${{ github.run_number }}
+          path: ${{ runner.temp }}/dart-format.patch
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Run Flutter static analysis
         id: analyze
@@ -98,7 +115,9 @@ jobs:
 
       - name: Build universal Android APK
         id: apk
-        if: ${{ !cancelled() && steps.pubget.outcome == 'success' }}
+        if: >-
+          ${{ !cancelled() && steps.pubget.outcome == 'success' &&
+          steps.dart-format.outcome == 'success' }}
         run: flutter build apk --release --flavor preview --no-pub
 
       - name: Package verified preview APK delivery
@@ -189,6 +208,7 @@ jobs:
         shell: bash
         run: |
           [[ "${{ steps.pubget.outcome }}" == "success" ]]
+          [[ "${{ steps.dart-format.outcome }}" == "success" ]]
           [[ "${{ steps.analyze.outcome }}" == "success" ]]
           [[ "${{ steps.tests.outcome }}" == "success" ]]
           [[ "${{ steps.apk.outcome }}" == "success" ]]
