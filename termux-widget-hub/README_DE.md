@@ -15,7 +15,6 @@ Ein deutscher, modularer Start-Hub für Termux:Widget auf Android. Er bündelt L
 - DSA Dashboard Hub – findet und öffnet die lokale HTML-App
 - MediaForge
 - BuchWerkstatt
-- Synapse
 - Hilfe
 - Diagnose
 
@@ -39,7 +38,7 @@ Blender und Soulmonsters werden nicht neu erfunden oder ersetzt. Die entsprechen
 
 Die Installation erzeugt eine lokale Kopie von `config.example.sh`. Die Datei `~/.termux-widget-hub/config.sh` wird bei Updates nicht überschrieben. Dort können vorhandene Dateien, Android-Paket-IDs oder App-URLs hinterlegt werden.
 
-MediaForge- und Synapse-Paket-IDs werden nicht geraten. Der Hub erkennt sie anhand des Paketnamens oder verwendet einen ausdrücklich eingetragenen Wert.
+MediaForge-Paket-IDs werden nicht geraten. Der Hub erkennt sie anhand des Paketnamens oder verwendet einen ausdrücklich eingetragenen Wert. Synapse ist noch in Entwicklung und deshalb nicht als Kachel enthalten.
 
 ## DSA Hub und lokale HTML-Projekte
 
