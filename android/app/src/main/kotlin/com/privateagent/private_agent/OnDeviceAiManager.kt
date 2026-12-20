@@ -180,7 +180,7 @@ class OnDeviceAiManager(context: Context) :
         totalRamBytes > 0L && totalRamBytes >= variant.minimumRamBytes
 
     private fun deviceProfileName(): String = when {
-        totalRamBytes <= 0L -> "RAM-Profil nicht ermittelbar · sichere E2B-Auswahl"
+        totalRamBytes <= 0L -> "RAM unbekannt · kleinstes Profil angezeigt, Modellfreigabe gesperrt"
         totalRamBytes < COMPACT_PROFILE_MAX_RAM_BYTES -> "RAM-sparend · 4–6 GB"
         totalRamBytes < BALANCED_PROFILE_MAX_RAM_BYTES -> "Ausgewogen · 6–9 GB"
         else -> "Leistungsstark · 9 GB+"
