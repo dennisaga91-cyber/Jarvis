@@ -10,6 +10,5 @@ JARVIS HUB - Soulmonsters           Finds and runs the existing Soulmonsters sho
 JARVIS HUB - DSA Hub                Finds and opens DSA_Hub*.html
 JARVIS HUB - MediaForge             Finds Android app package or configured local project
 JARVIS HUB - BuchWerkstatt          Finds Android app package or configured local project
-JARVIS HUB - Synapse                Finds Android app package or configured local project
 JARVIS HUB - Hilfe                  Opens START_HERE_DE.txt
 JARVIS HUB - Diagnose               Prints a local environment report
