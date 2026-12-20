@@ -134,10 +134,6 @@ jobs:
           PY
           echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
           echo "signer_sha256=$SIGNER_SHA256" >> "$GITHUB_OUTPUT"
-        env:
-          VERSION_NAME: ${{ steps.release-version.outputs.version_name }}
-          VERSION_CODE: ${{ steps.release-version.outputs.version_code }}
-
       - name: Publish GitHub Release and update assets
         env:
           VERSION_NAME: ${{ steps.release-version.outputs.version_name }}
