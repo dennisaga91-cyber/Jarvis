@@ -4,6 +4,7 @@ JARVIS HUB - Debian                Starts the existing Debian proot-distro
 JARVIS HUB - Ubuntu                Starts the existing Ubuntu proot-distro
 JARVIS HUB - Copilot               Starts GitHub Copilot CLI in Debian
 JARVIS HUB - JARVIS Dev            Starts read-only Copilot in the JARVIS repository
+JARVIS HUB - JARVIS App            Opens the installed JARVIS Android app
 JARVIS HUB - Blender               Finds and runs the existing Blender shortcut
 JARVIS HUB - Soulmonsters           Finds and runs the existing Soulmonsters shortcut
 JARVIS HUB - DSA Hub                Finds and opens DSA_Hub*.html
