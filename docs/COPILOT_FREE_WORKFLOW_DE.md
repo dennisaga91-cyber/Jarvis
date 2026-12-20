@@ -94,11 +94,11 @@ Falls noch kein lokaler Checkout existiert:
 ```bash
 mkdir -p "$HOME/projects"
 cd "$HOME/projects"
-git clone https://github.com/dennisaga91-cyber/Jarvis.git
+git clone --branch feature/modular-local-ai-runtimes https://github.com/dennisaga91-cyber/Jarvis.git
 cd Jarvis
 ```
 
-Wenn das Repository bereits lokal vorhanden ist, stattdessen in diesen bestehenden Ordner wechseln. Keine zweite Kopie anlegen, ohne den Speicherort des vorhandenen Checkouts zu prüfen.
+Wenn das Repository bereits lokal vorhanden ist, stattdessen in diesen bestehenden Ordner wechseln und den Branch `feature/modular-local-ai-runtimes` auschecken. Keine zweite Kopie anlegen, ohne den Speicherort des vorhandenen Checkouts zu prüfen.
 
 #### Schritt 5 – Copilot starten und anmelden
 
