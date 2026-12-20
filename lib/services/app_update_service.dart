@@ -252,11 +252,35 @@ class JarvisAppUpdateService {
     final partialFile = File(apkFile.path + '.part');
 
     try {
+      const maximumApkBytes = 512 * 1024 * 1024;
+      if (response.contentLength != null &&
+          response.contentLength! > maximumApkBytes) {
+        throw const FormatException('Die APK überschreitet die erlaubte Downloadgröße von 512 MiB.');
+      }
+
       final sink = partialFile.openWrite();
-      await response.stream.pipe(sink);
-      final downloadedLength = await partialFile.length();
+      var downloadedLength = 0;
+      try {
+        await for (final chunk in response.stream) {
+          downloadedLength += chunk.length;
+          if (downloadedLength > maximumApkBytes) {
+            throw const FormatException('Die APK überschreitet die erlaubte Downloadgröße von 512 MiB.');
+          }
+          sink.add(chunk);
+        }
+        await sink.flush();
+        await sink.close();
+      } catch (_) {
+        await sink.close();
+        rethrow;
+      }
+
       if (downloadedLength <= 0) {
         throw const FormatException('Die heruntergeladene APK ist leer.');
+      }
+      if (response.contentLength != null &&
+          downloadedLength != response.contentLength) {
+        throw const FormatException('Der APK-Download wurde unvollständig übertragen.');
       }
 
       if (await apkFile.exists()) {
@@ -274,6 +298,9 @@ class JarvisAppUpdateService {
     } catch (_) {
       if (await partialFile.exists()) {
         await partialFile.delete();
+      }
+      if (await apkFile.exists()) {
+        await apkFile.delete();
       }
       rethrow;
     }
