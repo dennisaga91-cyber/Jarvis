@@ -66,6 +66,7 @@ jobs:
           flutter --version
           dart --version
           java -version
+          bash -n tool/install_copilot_linux.sh
 
       - name: Prepare local.properties and missing Gradle wrapper
         run: bash tool/prepare_github_actions_android_build.sh
