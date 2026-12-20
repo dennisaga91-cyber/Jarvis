@@ -960,15 +960,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _mediaToolTile(
             icon: Icons.video_library_outlined,
             title: 'Google Vids · Gemini Omni 1.2',
-            subtitle: 'Bis zu 3 Videos pro Monat à 15 Sekunden ohne Zusatzkosten mit Google-Konto. Höhere Kontingente können einen kostenpflichtigen Google-Tarif erfordern.',
-            url: 'https://docs.google.com/videos',
+            subtitle: 'Kostenlos: bis zu 3 Videos/Monat à 15 Sekunden mit Google-Konto. Optional: Google AI Plus €4,99/Monat (400 GB) oder €9,99 (2 TB), Pro €21,99/Monat, Ultra €99,99 oder €219,99/Monat. Vids-Limits sind kontobezogen.',
+            url: 'https://vids.new',
+            pricingUrl: 'https://gemini.google/de/subscriptions/',
           ),
           const Divider(height: 1),
           _mediaToolTile(
             icon: Icons.movie_filter_outlined,
             title: 'Digen AI · MiniMax H3',
-            subtitle: 'Free: begrenzter Zugriff, 360p und maximal 5 Sekunden. H3-Verbrauch: 30 Credits/5 s bzw. 50 Credits/10 s, sofern der Tarif dies erlaubt. Ultra: USD 4,99/Monat oder USD 2,99/Monat bei Jahreszahlung.',
+            subtitle: 'Free: begrenzter Zugriff, 360p und max. 5 Sekunden. H3: 30 Credits/5 s bzw. 50 Credits/10 s, sofern verfügbar. Ultra: USD 4,99/Monat (USD 2,99 bei Jahreszahlung); Ultra Pro: USD 9,99/Monat (USD 5,99 jährlich); Ultra Max: USD 19,99/Monat (USD 11,99 jährlich).',
             url: 'https://digen.ai/minimax',
+            pricingUrl: 'https://space.digen.ai/de/subscription',
           ),
           const Divider(height: 1),
           _mediaToolTile(
@@ -995,27 +997,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required String title,
     required String subtitle,
     required String url,
+    String? pricingUrl,
   }) {
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(icon, size: 23, color: const Color(0xFF00D4FF)),
-      title: Text(
-        title,
-        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-      ),
-      subtitle: Text(
-        subtitle,
-        style: const TextStyle(fontSize: 11.2, height: 1.35),
-      ),
-      trailing: IconButton(
-        tooltip: 'Externen Dienst öffnen',
-        visualDensity: VisualDensity.compact,
-        onPressed: () => launchUrl(
-          Uri.parse(url),
-          mode: LaunchMode.externalApplication,
+    return Column(
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(icon, size: 23, color: const Color(0xFF00D4FF)),
+          title: Text(
+            title,
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+          ),
+          subtitle: Text(
+            subtitle,
+            style: const TextStyle(fontSize: 11.2, height: 1.35),
+          ),
+          trailing: IconButton(
+            tooltip: 'Externen Dienst öffnen',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => launchUrl(
+              Uri.parse(url),
+              mode: LaunchMode.externalApplication,
+            ),
+            icon: const Icon(Icons.open_in_new_rounded, size: 18),
+          ),
         ),
-        icon: const Icon(Icons.open_in_new_rounded, size: 18),
-      ),
+        if (pricingUrl != null)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () => launchUrl(
+                Uri.parse(pricingUrl),
+                mode: LaunchMode.externalApplication,
+              ),
+              icon: const Icon(Icons.open_in_new_rounded, size: 14),
+              label: const Text('Offizielle Abo-Preise', style: TextStyle(fontSize: 10.5)),
+            ),
+          ),
+      ],
     );
   }
 

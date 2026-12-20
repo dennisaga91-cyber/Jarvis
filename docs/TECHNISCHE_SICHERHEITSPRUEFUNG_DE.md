@@ -108,8 +108,8 @@ Die RAM-Schwellen sind konservative Auswahlregeln, keine Garantie für eine best
 JARVIS zeigt optionale Browser-Verknüpfungen zu externen Diensten. Das sind keine integrierten lokalen Generatoren und keine API-Verbindungen:
 
 - Perchance AI Image Generator: kostenloser externer Text-zu-Bild-Generator.
-- Google Vids: bis zu drei KI-Videos pro Monat mit jeweils bis zu 15 Sekunden ohne Zusatzkosten mit Google-Konto (Stand der Google-Ankündigung vom 05.11.2026).
-- Digen AI MiniMax H3: kostenloser Zugriff nur begrenzt, mit 360p und maximal 5 Sekunden. Die Tarifseite nennt für H3 30 Credits je 5 Sekunden bzw. 50 Credits je 10 Sekunden, sofern der gewählte Tarif diese Länge unterstützt. Digen Ultra: USD 4,99 monatlich oder USD 2,99 pro Monat bei Jahresabrechnung.
+- Google Vids: bis zu drei KI-Videos pro Monat mit jeweils bis zu 15 Sekunden ohne Zusatzkosten mit Google-Konto (Stand der Google-Ankündigung vom 05.11.2026). Der offizielle Einstieg ist `https://vids.new`. Optionale deutsche Google-AI-Abos: Plus 4,99 €/Monat (400 GB) oder 9,99 €/Monat (2 TB), Pro 21,99 €/Monat, Ultra 99,99 €/Monat bzw. 219,99 €/Monat je nach Nutzungslimit. Das konkrete Vids-Kontingent wird im jeweiligen Google-Konto angezeigt.
+- Digen AI MiniMax H3: kostenloser Zugriff nur begrenzt, mit 360p und maximal 5 Sekunden. Die Tarifseite nennt für H3 30 Credits je 5 Sekunden bzw. 50 Credits je 10 Sekunden, sofern der gewählte Tarif diese Länge unterstützt. Digen Ultra: USD 4,99 monatlich oder USD 2,99 pro Monat bei Jahresabrechnung; Ultra Pro: USD 9,99 monatlich oder USD 5,99 pro Monat bei Jahresabrechnung; Ultra Max: USD 19,99 monatlich oder USD 11,99 pro Monat bei Jahresabrechnung.
 - There’s An AI For That: Verzeichnis zur Suche nach weiteren KI-Tools, kein eigener Generator.
 
 Prompts und hochgeladene Medien können an externe Anbieter übertragen werden. JARVIS löst über diese Links keine Käufe, API-Aufrufe oder Abos aus.
