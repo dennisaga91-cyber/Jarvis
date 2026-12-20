@@ -178,7 +178,7 @@ void main() {
     final client = MockClient((request) async {
       fail('Preview package must not query the stable release endpoint.');
     });
-    final service = JarvisUpdateService(client: client);
+    final service = createService(client);
 
     final result = await service.checkForUpdates();
 
@@ -190,7 +190,7 @@ void main() {
   test('reports when no official stable release exists', () async {
     mockInstalledInfo();
     final client = MockClient((request) async => http.Response('{}', 404));
-    final service = JarvisUpdateService(client: client);
+    final service = createService(client);
 
     final result = await service.checkForUpdates();
 
@@ -254,7 +254,7 @@ void main() {
       }
       fail('Unexpected release URL: ${request.url}');
     });
-    final service = JarvisUpdateService(client: client);
+    final service = createService(client);
 
     final result = await service.checkForUpdates();
 
@@ -285,7 +285,7 @@ void main() {
       }
       fail('Unexpected release URL: ${request.url}');
     });
-    final service = JarvisUpdateService(client: client);
+    final service = createService(client);
 
     await expectLater(
       service.checkForUpdates(),
@@ -382,7 +382,7 @@ void main() {
       }
       fail('Unexpected release URL: ${request.url}');
     });
-    final service = JarvisUpdateService(client: client);
+    final service = createService(client);
 
     await expectLater(
       service.checkForUpdates(),
