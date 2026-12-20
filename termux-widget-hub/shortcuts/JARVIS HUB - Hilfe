@@ -1,0 +1,4 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# MANAGED_BY_JARVIS_TERMUX_WIDGET_HUB=1
+source "$HOME/.termux-widget-hub/lib/common.sh"
+wh_show_help
