@@ -4,7 +4,7 @@ on:
   push:
     branches: [master, main]
   pull_request:
-    branches: [master, main]
+    branches: [master, main, feature/modular-local-ai-runtimes]
   workflow_dispatch:
 
 permissions:
