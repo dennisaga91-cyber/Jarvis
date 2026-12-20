@@ -126,6 +126,25 @@ void main() {
     ],
   };
 
+  Map<String, Object> updateManifest({
+    String signer = _signer,
+    String packageName = JarvisUpdateService.stablePackageName,
+    String versionName = '1.2.1',
+    Object versionCode = 4,
+    String? sha256Hash,
+  }) => <String, Object>{
+    'schemaVersion': 1,
+    'packageName': packageName,
+    'versionName': versionName,
+    'versionCode': versionCode,
+    'apkAsset': 'JARVIS-$versionName-$versionCode.apk',
+    'apkSha256':
+        sha256Hash ??
+        'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+    'signerCertificateSha256': signer,
+    'changelog': 'Sicherheits- und Qualitätsverbesserungen.',
+  };
+
   Future<http.StreamedResponse> updateResponse(
     http.BaseRequest request, {
     required List<int> apkBytes,
@@ -153,25 +172,6 @@ void main() {
     }
     throw StateError('Unexpected update URL: ${request.url}');
   }
-
-  Map<String, Object> updateManifest({
-    String signer = _signer,
-    String packageName = JarvisUpdateService.stablePackageName,
-    String versionName = '1.2.1',
-    Object versionCode = 4,
-    String? sha256Hash,
-  }) => <String, Object>{
-    'schemaVersion': 1,
-    'packageName': packageName,
-    'versionName': versionName,
-    'versionCode': versionCode,
-    'apkAsset': 'JARVIS-$versionName-$versionCode.apk',
-    'apkSha256':
-        sha256Hash ??
-        'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
-    'signerCertificateSha256': signer,
-    'changelog': 'Sicherheits- und Qualitätsverbesserungen.',
-  };
 
   test('does not offer a stable update for the preview package', () async {
     mockInstalledInfo(packageName: 'com.privateagent.private_agent.preview');
@@ -585,7 +585,9 @@ class _InterruptedDownloadClient extends _CallbackClient {
     if (request.url.path.endsWith('.apk')) {
       final stream = Stream<List<int>>.multi((controller) {
         controller.add(<int>[1, 2]);
-        controller.addError(const IOException('simulated interrupted stream'));
+        controller.addError(
+          const SocketException('simulated interrupted stream'),
+        );
         controller.close();
       });
       return http.StreamedResponse(stream, 200);
