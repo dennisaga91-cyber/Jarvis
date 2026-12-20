@@ -479,19 +479,43 @@ flutter analyze
 flutter test test/jarvis_features_test.dart
 ```
 
-### 4. Build Release APK
+### 4. Build a Preview APK
 ```bash
-flutter build apk --release
+flutter build apk --flavor preview --release
 ```
-The compiled APK will be output to:
+This uses the isolated `com.privateagent.private_agent.preview` package ID and a CI/test signing key. Output:
 ```
-build/app/outputs/flutter-apk/app-release.apk
+build/app/outputs/flutter-apk/app-preview-release.apk
 ```
 
-### 5. Install via ADB
+### 5. Build a Stable APK
+A stable build uses the permanent private release keystore. Follow
+[`docs/APP_UPDATE_AND_RELEASE_SIGNING_DE.md`](docs/APP_UPDATE_AND_RELEASE_SIGNING_DE.md)
+to create the key and local `android/key.properties` file first.
+
 ```bash
-adb install -r build/app/outputs/flutter-apk/app-release.apk
+flutter build apk --flavor stable --release
 ```
+Output:
+```
+build/app/outputs/flutter-apk/app-stable-release.apk
+```
+
+### 6. Publish a Stable Release
+After merging to `master`, increment `pubspec.yaml` version and push the matching tag
+(for example `v1.2.1`). The `JARVIS Stable Android Release` workflow signs and
+publishes the APK, SHA-256 checksum and update manifest to GitHub Releases. The four
+`JARVIS_RELEASE_*` GitHub Actions secrets must be configured beforehand.
+
+### 7. Install via ADB (Preview or Stable)
+```bash
+adb install -r build/app/outputs/flutter-apk/app-preview-release.apk
+```
+
+The stable app also includes a Settings → **JARVIS App Updates** checker. It downloads
+the full APK, verifies SHA-256, then opens Android's system installer. Android requires
+the user to confirm each update. Stable updates preserve app data only when the package
+ID and the permanent release signing key remain unchanged.
 
 ---
 
