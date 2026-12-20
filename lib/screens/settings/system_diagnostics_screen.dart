@@ -190,8 +190,8 @@ class _SystemDiagnosticsScreenState extends State<SystemDiagnosticsScreen>
                     ),
                   ],
                 ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Text(
                     strings.diagnosticsPrivacy,
                   ),

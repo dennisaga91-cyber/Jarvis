@@ -106,14 +106,15 @@ jobs:
 
       - name: Run Flutter static analysis
         id: analyze
-        continue-on-error: true
         # Flutter 3.50 marks Material/Cupertino library imports as info-level
         # deprecated during the migration. Keep warnings and errors fatal.
         run: flutter analyze --no-pub --no-fatal-infos
 
       - name: Run automated tests
         id: tests
-        continue-on-error: true
+        # Run even after an analysis failure so both results are visible; the
+        # failed step stays red and the quality gate still fails the job.
+        if: ${{ !cancelled() && steps.pubget.outcome == 'success' }}
         run: flutter test --no-pub
 
       - name: Build universal Android APK

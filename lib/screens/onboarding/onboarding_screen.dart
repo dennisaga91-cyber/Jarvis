@@ -387,10 +387,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           controller: _apiKeyController,
           obscureText: true,
           onChanged: (v) => _settings.setApiKey(v),
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             labelText: strings.apiKeyLabel,
             hintText: 'sk-…',
-            prefixIcon: Icon(Icons.vpn_key_outlined),
+            prefixIcon: const Icon(Icons.vpn_key_outlined),
           ),
         ),
         const SizedBox(height: 12),
