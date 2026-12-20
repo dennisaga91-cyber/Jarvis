@@ -793,11 +793,19 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "getAppInfo" -> {
                         val info = packageManager.getPackageInfo(packageName, 0)
+                        val installedVersionCode = if (
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                        ) {
+                            info.longVersionCode
+                        } else {
+                            @Suppress("DEPRECATION")
+                            info.versionCode.toLong()
+                        }
                         result.success(
                             mapOf(
                                 "packageName" to packageName,
                                 "versionName" to (info.versionName ?: ""),
-                                "versionCode" to info.longVersionCode,
+                                "versionCode" to installedVersionCode,
                                 "canInstallPackages" to packageManager.canRequestPackageInstalls()
                             )
                         )
