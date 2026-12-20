@@ -403,7 +403,7 @@ class SettingsService extends ChangeNotifier {
     }
     if (value == 'on_device') {
       await _prefs?.setString('ai_base_url', '');
-      await _prefs?.setString('ai_model', preset?.model ?? 'gemma-4-E2B-it');
+      await _prefs?.setString('ai_model', preset?.model ?? 'gemma-4-E4B-it');
       await _prefs?.setBool('local_first_privacy_mode', true);
       // The local Android TTS engine is preferred in on-device mode so speech
       // is not sent to a remote neural-voice service.
