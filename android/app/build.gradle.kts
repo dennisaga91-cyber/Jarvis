@@ -5,6 +5,25 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val jarvisStableReleaseEnabled =
+    providers.gradleProperty("jarvisStableRelease").orNull == "true"
+val jarvisReleaseKeystorePath = System.getenv("ANDROID_RELEASE_KEYSTORE_PATH")
+val jarvisReleaseStorePassword = System.getenv("ANDROID_RELEASE_STORE_PASSWORD")
+val jarvisReleaseKeyAlias = System.getenv("ANDROID_RELEASE_KEY_ALIAS")
+val jarvisReleaseKeyPassword = System.getenv("ANDROID_RELEASE_KEY_PASSWORD")
+
+if (jarvisStableReleaseEnabled && listOf(
+        jarvisReleaseKeystorePath,
+        jarvisReleaseStorePassword,
+        jarvisReleaseKeyAlias,
+        jarvisReleaseKeyPassword
+    ).any { it.isNullOrBlank() }
+) {
+    throw GradleException(
+        "Stable JARVIS releases require all ANDROID_RELEASE_* signing environment variables."
+    )
+}
+
 android {
     namespace = "com.privateagent.private_agent"
     compileSdk = flutter.compileSdkVersion
@@ -28,19 +47,41 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        // CI artifacts use a separate package ID until a private, persistent
-        // release keystore is configured. This keeps the current installation
-        // and its local data untouched during preview testing.
-        manifestPlaceholders["appLabel"] = "JARVIS"
+    }
+
+    signingConfigs {
+        if (jarvisStableReleaseEnabled) {
+            create("jarvisStable") {
+                storeFile = file(jarvisReleaseKeystorePath!!)
+                storePassword = jarvisReleaseStorePassword
+                keyAlias = jarvisReleaseKeyAlias
+                keyPassword = jarvisReleaseKeyPassword
+            }
+        }
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("preview") {
+            dimension = "distribution"
+            applicationIdSuffix = ".preview"
+            manifestPlaceholders["appLabel"] = "JARVIS Preview"
+        }
+        create("stable") {
+            dimension = "distribution"
+            manifestPlaceholders["appLabel"] = "JARVIS"
+        }
     }
 
     buildTypes {
         release {
-            // Preview builds are side-by-side with the previously installed app.
-            // Replace this suffix only after a stable private release key is set up.
-            applicationIdSuffix = ".preview"
-            manifestPlaceholders["appLabel"] = "JARVIS Preview"
-            signingConfig = signingConfigs.getByName("debug")
+            // Preview builds use the stable CI debug key. Production builds must
+            // opt in to an independently generated, persistent private key.
+            signingConfig = if (jarvisStableReleaseEnabled) {
+                signingConfigs.getByName("jarvisStable")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }
