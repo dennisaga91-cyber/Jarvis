@@ -36,8 +36,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _lastSyncedProvider = '';
   StreamSubscription<dynamic>? _onDeviceProgressSubscription;
   bool _onDeviceDownloading = false;
+  bool _onDeviceModelSwitching = false;
   bool _onDeviceModelInstalled = false;
   bool _onDeviceModelLoaded = false;
+  String _onDeviceSelectedModelId = 'gemma4_e4b';
+  List<Map<String, dynamic>> _onDeviceModels = [];
   int _onDeviceDownloadedBytes = 0;
   int _onDeviceTotalBytes = -1;
   double? _onDeviceProgress;
@@ -156,6 +159,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final status = await AiService.instance.getOnDeviceStatus();
       if (!mounted) return;
       setState(() {
+        _onDeviceSelectedModelId =
+            status['selectedModelId']?.toString() ?? _onDeviceSelectedModelId;
+        final rawModels = status['modelOptions'];
+        if (rawModels is List) {
+          _onDeviceModels = rawModels
+              .whereType<Map>()
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList();
+        }
         _onDeviceModelInstalled = status['modelInstalled'] == true;
         _onDeviceModelLoaded = status['modelLoaded'] == true;
         if (!_onDeviceDownloading) {
@@ -171,8 +183,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _selectOnDeviceModel(String modelId) async {
+    if (_onDeviceDownloading || _onDeviceModelSwitching ||
+        modelId == _onDeviceSelectedModelId) {
+      return;
+    }
+    setState(() {
+      _onDeviceModelSwitching = true;
+      _onDeviceStatusMessage = 'Switching local model…';
+    });
+    try {
+      await AiService.instance.selectOnDeviceModel(modelId);
+      await _refreshOnDeviceStatus();
+      if (!mounted) return;
+      setState(() {
+        _onDeviceStatusMessage =
+            'Model selected. Previously downloaded model files are kept on this device.';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _onDeviceStatusMessage = error.toString());
+    } finally {
+      if (mounted) setState(() => _onDeviceModelSwitching = false);
+    }
+  }
+
   Future<void> _downloadOnDeviceModel() async {
-    if (_onDeviceDownloading) return;
+    if (_onDeviceDownloading || _onDeviceModelSwitching) return;
     setState(() {
       _onDeviceDownloading = true;
       _onDeviceDownloadedBytes = 0;
@@ -887,6 +924,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ? Colors.greenAccent
         : Theme.of(context).colorScheme.onSurfaceVariant;
     final progress = _onDeviceProgress;
+    final selectedModel = _onDeviceModels.firstWhere(
+      (model) => model['id'] == _onDeviceSelectedModelId,
+      orElse: () => <String, dynamic>{},
+    );
+    final selectedModelName =
+        selectedModel['name']?.toString() ?? 'Gemma 4 E4B';
+    final selectedModelDescription =
+        selectedModel['description']?.toString() ??
+            'Leistungsstärker · empfohlene Standardwahl';
+    final selectedModelSize =
+        selectedModel['downloadSizeLabel']?.toString() ?? 'ca. 3,66 GB';
+    final requiredFreeBytes =
+        (selectedModel['requiredFreeBytes'] as num?)?.toInt() ??
+            4_500_000_000;
     return GlassCard(
       borderRadius: 22,
       padding: const EdgeInsets.all(18),
@@ -899,7 +950,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(width: 10),
               const Expanded(
                 child: Text(
-                  'Gemma 4 · On-device AI',
+                  'Gemma 4 · Local AI engine',
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                 ),
               ),
@@ -912,18 +963,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 8),
           Text(
             _onDeviceModelLoaded
-                ? 'Model installed and loaded locally.'
+                ? '$selectedModelName is loaded locally and ready.'
                 : _onDeviceModelInstalled
-                    ? 'Model installed. Jarvis loads it locally when you send the first message.'
-                    : 'Model not installed yet. Jarvis will run this model directly on your phone after the first download.',
+                    ? '$selectedModelName is installed. Jarvis loads it locally when you send the first message.'
+                    : '$selectedModelName is not installed yet. Select Download below to install it on this phone.',
             style: const TextStyle(fontSize: 12.5),
           ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            value: _onDeviceModels.any(
+              (model) => model['id'] == _onDeviceSelectedModelId,
+            )
+                ? _onDeviceSelectedModelId
+                : null,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Local model',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            items: _onDeviceModels.map((model) {
+              final id = model['id']?.toString() ?? '';
+              final name = model['name']?.toString() ?? id;
+              final size = model['downloadSizeLabel']?.toString() ?? '';
+              return DropdownMenuItem<String>(
+                value: id,
+                child: Text(
+                  '$name · $size',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              );
+            }).toList(),
+            onChanged: _onDeviceDownloading || _onDeviceModelSwitching
+                ? null
+                : (value) {
+                    if (value != null) {
+                      _selectOnDeviceModel(value);
+                    }
+                  },
+          ),
           const SizedBox(height: 8),
-          const Text(
-            'Download: about 2.48 GB (2.31 GiB) · Keep at least 3.25 GB (about 3.0 GiB) free. '
-            'Model replies run locally after installation; live web tools still need internet. '
-            'No API key or separate Ollama app is needed.',
-            style: TextStyle(fontSize: 11.5, color: Colors.amber),
+          Text(
+            '$selectedModelDescription. Download: $selectedModelSize. '
+            'Keep at least ${(requiredFreeBytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GiB free. '
+            'After installation, model replies run locally; web tools still need internet. '
+            'No API key or Ollama app is required.',
+            style: const TextStyle(fontSize: 11.5, color: Colors.amber),
           ),
           if (_onDeviceDownloading) ...[
             const SizedBox(height: 14),
@@ -956,7 +1042,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
-              onPressed: _onDeviceDownloading
+              onPressed: _onDeviceDownloading || _onDeviceModelSwitching
                   ? null
                   : _onDeviceModelInstalled
                       ? _testAiConnection
@@ -964,16 +1050,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
               icon: Icon(
                 _onDeviceDownloading
                     ? Icons.downloading
-                    : _onDeviceModelInstalled
-                        ? Icons.network_check
-                        : Icons.download,
+                    : _onDeviceModelSwitching
+                        ? Icons.sync
+                        : _onDeviceModelInstalled
+                            ? Icons.network_check
+                            : Icons.download,
               ),
               label: Text(
                 _onDeviceDownloading
                     ? 'Downloading model…'
-                    : _onDeviceModelInstalled
-                        ? 'Check local AI'
-                        : 'Download and install Gemma 4',
+                    : _onDeviceModelSwitching
+                        ? 'Switching model…'
+                        : _onDeviceModelInstalled
+                            ? 'Check local AI'
+                            : 'Download and install $selectedModelName',
               ),
             ),
           ),
@@ -982,7 +1072,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             SizedBox(
               width: double.infinity,
               child: TextButton.icon(
-                onPressed: _onDeviceDownloading ? null : _deleteOnDeviceModel,
+                onPressed: _onDeviceDownloading || _onDeviceModelSwitching
+                    ? null
+                    : _deleteOnDeviceModel,
                 icon: const Icon(Icons.delete_outline),
                 label: const Text('Remove downloaded model'),
               ),
