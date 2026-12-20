@@ -27,6 +27,10 @@
 
 ## 🌟 System Overview
 
+## PC-free development and Copilot Free
+
+The project is maintained from the Samsung Galaxy S25 and GitHub Actions; a Windows PC is not required. Copilot Free can be used for GitHub Chat and Copilot CLI, subject to its included AI-credit limits. The new Copilot-in-the-cloud agent is not part of Free as of 28 October 2026. See the [German Android-first setup guide](docs/COPILOT_FREE_WORKFLOW_DE.md). The optional CLI installer checks Debian/Ubuntu ARM64, glibc and OpenSSL before installing; native Termux/Bionic is not assumed to be compatible.
+
 ## Selectable local AI runtimes
 
 JARVIS currently includes the LiteRT-LM Android runtime. A second local runtime (Alibaba MNN) is under evaluation for a side-by-side implementation. The goal is to let users select a runtime and its compatible model artifact independently. MNN is not yet integrated or device-validated; see [the German runtime architecture and comparison plan](docs/AI_RUNTIME_SELECTION_AND_TEST_PLAN_DE.md). Do not treat the planned MNN adapter as available until the implementation and S25 tests are complete.
