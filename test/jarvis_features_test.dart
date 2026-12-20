@@ -1443,8 +1443,12 @@ void main() {
       );
 
       expect(result, 'Local multimodal response');
+      final generateCalls = _onDeviceAiCalls
+          .where((call) => call.method == 'generate')
+          .toList();
+      expect(generateCalls, hasLength(1));
       final arguments = Map<String, dynamic>.from(
-        _onDeviceAiCalls.single.arguments as Map,
+        generateCalls.single.arguments as Map,
       );
       expect(arguments['message'], isEmpty);
       expect(arguments['audioBase64'], 'YXVkaW8=');
