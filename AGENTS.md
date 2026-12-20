@@ -61,7 +61,7 @@ These rules apply to every coding agent working in this repository, including Gi
 - Never print secret values. Use redacted placeholders in examples.
 - Never run a paid API request, purchase credits, enable usage billing, upgrade a plan or change a spending budget.
 - Do not use paid Copilot models or enable Copilot additional usage. Respect the owner's Copilot Free allowance and stop when it is exhausted.
-- Do not use `--allow-all-tools`, `--yolo`, unrestricted Autopilot or broad filesystem/network permissions. Grant only the minimum permission needed for a specific task.
+- Do not use `--allow-all-tools`, `--yolo`, unrestricted Autopilot or broad filesystem/network permissions. For first reviews, deny the `write` tool plus `shell(git commit)` and `shell(git push)`; approve shell commands only when clearly read-only. Grant only the minimum permission needed for a specific task.
 - Treat external generator links as optional browser links. Do not add automatic uploads, purchases, subscriptions or API integrations without a separate approved task.
 - Keep Android Keystore and production signing material out of GitHub. Preview signing is not production signing.
 
