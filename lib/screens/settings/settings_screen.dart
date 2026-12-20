@@ -40,6 +40,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _onDeviceModelInstalled = false;
   bool _onDeviceModelLoaded = false;
   String _onDeviceSelectedModelId = 'gemma4_e4b';
+  String _onDeviceDeviceProfile = '';
+  String _onDeviceRecommendedModelId = '';
   List<Map<String, dynamic>> _onDeviceModels = [];
   int _onDeviceDownloadedBytes = 0;
   int _onDeviceTotalBytes = -1;
@@ -76,9 +78,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           } else if (state == 'verifying') {
             _onDeviceStatusMessage = 'Download complete. Verifying model integrity…';
           } else if (state == 'complete') {
-            _onDeviceStatusMessage = 'Gemma 4 downloaded and verified.';
+            _onDeviceStatusMessage = 'Lokales Modell heruntergeladen und geprüft.';
           } else if (state == 'downloading') {
-            _onDeviceStatusMessage = 'Downloading Gemma 4…';
+            _onDeviceStatusMessage = 'Lokales Modell wird heruntergeladen…';
           }
         });
         if (state == 'complete') {
@@ -161,6 +163,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       setState(() {
         _onDeviceSelectedModelId =
             status['selectedModelId']?.toString() ?? _onDeviceSelectedModelId;
+        _onDeviceDeviceProfile = status['deviceProfileName']?.toString() ?? '';
+        _onDeviceRecommendedModelId = status['recommendedModelId']?.toString() ?? '';
         final rawModels = status['modelOptions'];
         if (rawModels is List) {
           _onDeviceModels = rawModels
@@ -222,7 +226,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await _refreshOnDeviceStatus();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Gemma 4 is downloaded and verified.')),
+        const SnackBar(content: Text('Lokales Modell wurde heruntergeladen und geprüft.')),
       );
     } catch (error) {
       if (!mounted) return;
@@ -486,6 +490,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SizedBox(height: 12),
                   _onDeviceAiCard(),
                 ],
+                const SizedBox(height: 12),
+                _mediaGenerationToolsCard(),
                 const SizedBox(height: 22),
 
                 _sectionHeader(
@@ -919,6 +925,100 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Widget _mediaGenerationToolsCard() {
+    return GlassCard(
+      borderRadius: 22,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.movie_creation_outlined, color: Color(0xFF00D4FF)),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Bild- & Videoerstellung',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Optionale externe Generatoren. Sie öffnen im Browser und werden nicht automatisch von JARVIS aufgerufen oder abgerechnet.',
+            style: TextStyle(fontSize: 11.5),
+          ),
+          const SizedBox(height: 10),
+          _mediaToolTile(
+            icon: Icons.image_outlined,
+            title: 'Perchance · AI Image Generator',
+            subtitle: 'Kostenloser Text-zu-Bild-Generator. Externer Dienst; keine API-Kosten über JARVIS.',
+            url: 'https://perchance.org/ai-text-to-image-generator',
+          ),
+          const Divider(height: 1),
+          _mediaToolTile(
+            icon: Icons.video_library_outlined,
+            title: 'Google Vids · Gemini Omni 1.2',
+            subtitle: 'Bis zu 3 Videos pro Monat à 15 Sekunden ohne Zusatzkosten mit Google-Konto. Höhere Kontingente können einen kostenpflichtigen Google-Tarif erfordern.',
+            url: 'https://docs.google.com/videos',
+          ),
+          const Divider(height: 1),
+          _mediaToolTile(
+            icon: Icons.movie_filter_outlined,
+            title: 'Digen AI · MiniMax H3',
+            subtitle: 'Free: begrenzter Zugriff, 360p und maximal 5 Sekunden. H3-Verbrauch: 30 Credits/5 s bzw. 50 Credits/10 s, sofern der Tarif dies erlaubt. Ultra: USD 4,99/Monat oder USD 2,99/Monat bei Jahreszahlung.',
+            url: 'https://digen.ai/minimax',
+          ),
+          const Divider(height: 1),
+          _mediaToolTile(
+            icon: Icons.travel_explore_outlined,
+            title: 'There’s An AI For That',
+            subtitle: 'Verzeichnis zum Finden weiterer Bild- und Video-KIs, kein eigener Generator.',
+            url: 'https://theresanaiforthat.com',
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Datenschutz: Prompts und hochgeladene Medien können an externe Anbieter übertragen werden. Keine privaten oder sensiblen Inhalte hochladen, bevor du deren Bedingungen geprüft hast.',
+            style: TextStyle(
+              fontSize: 11,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _mediaToolTile({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required String url,
+  }) {
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(icon, size: 23, color: const Color(0xFF00D4FF)),
+      title: Text(
+        title,
+        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+      ),
+      subtitle: Text(
+        subtitle,
+        style: const TextStyle(fontSize: 11.2, height: 1.35),
+      ),
+      trailing: IconButton(
+        tooltip: 'Externen Dienst öffnen',
+        visualDensity: VisualDensity.compact,
+        onPressed: () => launchUrl(
+          Uri.parse(url),
+          mode: LaunchMode.externalApplication,
+        ),
+        icon: const Icon(Icons.open_in_new_rounded, size: 18),
+      ),
+    );
+  }
+
   Widget _onDeviceAiCard() {
     final statusColor = _onDeviceModelInstalled
         ? Colors.greenAccent
@@ -929,15 +1029,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
       orElse: () => <String, dynamic>{},
     );
     final selectedModelName =
-        selectedModel['name']?.toString() ?? 'Gemma 4 E4B';
+        selectedModel['name']?.toString() ?? 'Lokales Modell';
     final selectedModelDescription =
         selectedModel['description']?.toString() ??
-            'Leistungsstärker · empfohlene Standardwahl';
+            'Automatisch passend zum verfügbaren Arbeitsspeicher';
     final selectedModelSize =
-        selectedModel['downloadSizeLabel']?.toString() ?? 'ca. 3,66 GB';
+        selectedModel['downloadSizeLabel']?.toString() ?? 'unbekannt';
     final requiredFreeBytes =
         (selectedModel['requiredFreeBytes'] as num?)?.toInt() ??
-            4_500_000_000;
+            700_000_000;
+    final supportsVision = selectedModel['supportsVision'] == true;
+    final supportsAudio = selectedModel['supportsAudio'] == true;
     return GlassCard(
       borderRadius: 22,
       padding: const EdgeInsets.all(18),
@@ -950,7 +1052,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(width: 10),
               const Expanded(
                 child: Text(
-                  'Gemma 4 · Local AI engine',
+                  'Lokale KI · Geräteprofil',
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                 ),
               ),
@@ -961,6 +1063,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
           const SizedBox(height: 8),
+          if (_onDeviceDeviceProfile.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Erkanntes Geräteprofil: $_onDeviceDeviceProfile. '
+                'Empfohlenes Modell: $_onDeviceRecommendedModelId.',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
           Text(
             _onDeviceModelLoaded
                 ? '$selectedModelName is loaded locally and ready.'
@@ -986,10 +1100,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               final id = model['id']?.toString() ?? '';
               final name = model['name']?.toString() ?? id;
               final size = model['downloadSizeLabel']?.toString() ?? '';
+              final compatible = model['compatibleWithDevice'] != false;
               return DropdownMenuItem<String>(
                 value: id,
+                enabled: compatible,
                 child: Text(
-                  '$name · $size',
+                  compatible
+                      ? '$name · $size'
+                      : '$name · nicht für dieses RAM-Profil',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1011,6 +1129,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'No API key or Ollama app is required.',
             style: const TextStyle(fontSize: 11.5, color: Colors.amber),
           ),
+          if (!supportsVision || !supportsAudio)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text(
+                'Dieses RAM-sparende Modell verarbeitet Text. Für lokale Bild- und Audioanalyse wird Gemma 4 E2B/E4B benötigt; auf Geräten mit wenig RAM ist das nicht empfohlen.',
+                style: TextStyle(fontSize: 11.5, color: Colors.amber),
+              ),
+            ),
           if (_onDeviceDownloading) ...[
             const SizedBox(height: 14),
             LinearProgressIndicator(value: progress),

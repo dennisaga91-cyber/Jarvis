@@ -45,6 +45,12 @@ import 'package:private_agent/services/workflow_service.dart';
 final Map<String, String> _secureStorageValues = <String, String>{};
 
 final List<MethodCall> _onDeviceAiCalls = <MethodCall>[];
+String _mockSelectedOnDeviceModelId = 'gemma4_e4b';
+String _mockRecommendedOnDeviceModelId = 'gemma4_e4b';
+String _mockOnDeviceProfileName = 'Leistungsstark · 9 GB+';
+int _mockOnDeviceRamMb = 12288;
+bool _mockOnDeviceVision = true;
+bool _mockOnDeviceAudio = true;
 
 void _installOnDeviceAiMock() {
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -57,8 +63,15 @@ void _installOnDeviceAiMock() {
           return 'Local multimodal response';
         case 'status':
           return <String, Object>{
-            'selectedModelId': 'gemma4_e4b',
-            'modelName': 'Gemma 4 E4B',
+            'selectedModelId': _mockSelectedOnDeviceModelId,
+            'recommendedModelId': _mockRecommendedOnDeviceModelId,
+            'deviceProfileName': _mockOnDeviceProfileName,
+            'deviceRamMb': _mockOnDeviceRamMb,
+            'supportsVision': _mockOnDeviceVision,
+            'supportsAudio': _mockOnDeviceAudio,
+            'modelName': _mockSelectedOnDeviceModelId == 'smollm2_360m'
+                ? 'SmolLM2 360M'
+                : 'Gemma 4 E4B',
             'modelInstalled': true,
             'modelLoaded': false,
             'backend': 'not loaded',
@@ -71,6 +84,12 @@ void _installOnDeviceAiMock() {
                 'installed': false,
                 'sizeBytes': 0,
                 'requiredFreeBytes': 3250000000,
+                'minimumRamBytes': 6442450944,
+                'minimumRamLabel': '6 GiB RAM',
+                'compatibleWithDevice': true,
+                'recommendedForDevice': false,
+                'supportsVision': true,
+                'supportsAudio': true,
               },
               <String, Object>{
                 'id': 'gemma4_e4b',
@@ -80,13 +99,36 @@ void _installOnDeviceAiMock() {
                 'installed': true,
                 'sizeBytes': 3660000000,
                 'requiredFreeBytes': 4500000000,
+                'minimumRamBytes': 9663676416,
+                'minimumRamLabel': '9 GiB RAM',
+                'compatibleWithDevice': true,
+                'recommendedForDevice': false,
+                'supportsVision': true,
+                'supportsAudio': true,
+              },
+              <String, Object>{
+                'id': 'smollm2_360m',
+                'name': 'SmolLM2 360M',
+                'description': 'RAM-sparsam · nur Text',
+                'downloadSizeLabel': 'ca. 374 MB',
+                'installed': true,
+                'sizeBytes': 374000000,
+                'requiredFreeBytes': 700000000,
+                'minimumRamBytes': 3221225472,
+                'minimumRamLabel': '3 GiB RAM',
+                'compatibleWithDevice': true,
+                'recommendedForDevice': false,
+                'supportsVision': false,
+                'supportsAudio': false,
               },
             ],
           };
         case 'selectModel':
           final args = call.arguments as Map<dynamic, dynamic>;
+          _mockSelectedOnDeviceModelId =
+              args['modelId']?.toString() ?? 'gemma4_e4b';
           return <String, Object>{
-            'selectedModelId': args['modelId']?.toString() ?? 'gemma4_e4b',
+            'selectedModelId': _mockSelectedOnDeviceModelId,
             'modelInstalled': true,
             'modelLoaded': false,
           };
@@ -136,6 +178,12 @@ void main() {
   setUp(() async {
     _secureStorageValues.clear();
     _onDeviceAiCalls.clear();
+    _mockSelectedOnDeviceModelId = 'gemma4_e4b';
+    _mockRecommendedOnDeviceModelId = 'gemma4_e4b';
+    _mockOnDeviceProfileName = 'Leistungsstark · 9 GB+';
+    _mockOnDeviceRamMb = 12288;
+    _mockOnDeviceVision = true;
+    _mockOnDeviceAudio = true;
     SharedPreferences.setMockInitialValues({});
   });
 
@@ -1241,7 +1289,85 @@ void main() {
     });
   });
 
-  group('Local Gemma multimodal routing', () {
+  group('Local Gemma multimodal routing', () {    test('Recommends SmolLM2 for a 4GB-class tablet profile', () async {
+      final settings = SettingsService.instance;
+      await settings.init();
+      await settings.setProvider('on_device');
+      _mockSelectedOnDeviceModelId = 'smollm2_360m';
+      _mockRecommendedOnDeviceModelId = 'smollm2_360m';
+      _mockOnDeviceProfileName = 'RAM-sparend · 4–6 GB';
+      _mockOnDeviceRamMb = 4096;
+      _mockOnDeviceVision = false;
+      _mockOnDeviceAudio = false;
+
+      final status = await AiService.instance.getOnDeviceStatus();
+      expect(status['deviceRamMb'], 4096);
+      expect(status['recommendedModelId'], 'smollm2_360m');
+      expect(status['deviceProfileName'], contains('4–6 GB'));
+
+      final options = (status['modelOptions'] as List)
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+      final compact = options.firstWhere((item) => item['id'] == 'smollm2_360m');
+      expect(compact['compatibleWithDevice'], isTrue);
+      expect(compact['supportsVision'], isFalse);
+      expect(compact['supportsAudio'], isFalse);
+    });
+
+    test('Blocks image analysis on the compact text-only local model', () async {
+      final settings = SettingsService.instance;
+      await settings.init();
+      await settings.setProvider('on_device');
+      _mockSelectedOnDeviceModelId = 'smollm2_360m';
+      _mockOnDeviceVision = false;
+
+      await expectLater(
+        AiService.instance.completeMultimodal(
+          prompt: 'Inspect this image.',
+          base64Image: 'data:image/jpeg;base64,aGVsbG8=',
+        ),
+        throwsA(
+          isA<AiException>().having(
+            (error) => error.message,
+            'message',
+            contains('text-only'),
+          ),
+        ),
+      );
+      expect(
+        _onDeviceAiCalls.where((call) => call.method == 'generate'),
+        isEmpty,
+      );
+    });
+
+    test('Blocks local audio analysis on the compact text-only model', () async {
+      final settings = SettingsService.instance;
+      await settings.init();
+      await settings.setProvider('on_device');
+      _mockSelectedOnDeviceModelId = 'smollm2_360m';
+      _mockOnDeviceAudio = false;
+
+      await expectLater(
+        AiService.instance.completeAudioMultimodal(
+          prompt: 'Transcribe this clip.',
+          base64Audio: 'data:audio/wav;base64,YXVkaW8=',
+        ),
+        throwsA(
+          isA<AiException>().having(
+            (error) => error.message,
+            'message',
+            contains('text-only'),
+          ),
+        ),
+      );
+      expect(
+        _onDeviceAiCalls.where((call) => call.method == 'generate'),
+        isEmpty,
+      );
+    });
+
+
     test('Selects the requested local Gemma variant through the native channel', () async {
       final settings = SettingsService.instance;
       await settings.init();

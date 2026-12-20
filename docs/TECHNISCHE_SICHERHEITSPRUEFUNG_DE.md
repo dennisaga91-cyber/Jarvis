@@ -3,7 +3,7 @@
 **Stand:** 20.12.2026  
 **Repository:** `dennisaga91-cyber/Jarvis` (Fork von `AbuZar-Ansarii/Jarvis`)  
 **App:** J.A.R.V.I.S. / PrivateAgent  
-**Arbeitsstand:** PR #6 – Sicherheitsmaßnahmen, lokale KI, Anbieter-Kostenkontrolle und Android-CI. Die finale Geräteabnahme auf dem Samsung S25 steht noch aus.
+**Arbeitsstand:** Sicherheitsmaßnahmen, lokale KI mit automatischer RAM-Profilwahl, Mediengenerator-Verknüpfungen, Anbieter-Kostenkontrolle und Android-CI. Die Geräteabnahme auf dem Samsung S25 und Lenovo-Tablet steht noch aus.
 
 ## 1. Im aktuellen Arbeitszweig umgesetzt
 
@@ -42,12 +42,12 @@ Dateien: `settings_service.dart`, `settings_screen.dart`, `ai_service.dart`
 Dateien: `OnDeviceAiManager.kt`, `ai_service.dart`, `vision_perception_service.dart`, `settings_screen.dart`, `settings_service.dart`, `android/app/build.gradle.kts`
 
 - Die App verwendet Googles LiteRT-LM Android Runtime (`litertlm-android:0.21.0`). Das Sprachmodell wird separat heruntergeladen und im app-eigenen privaten Speicher abgelegt; es liegt nicht im APK.
-- **Gemma 4 E4B** ist jetzt die Standardauswahl. Der offizielle LiteRT-LM-Export ist ungefähr 3,66 GB groß. Vor dem Download werden mindestens 4,5 GB freier Speicher verlangt.
-- **Gemma 4 E2B** bleibt als kleinere Ausweichoption verfügbar (ungefähr 2,48 GB Download; mindestens 3,25 GB freier Speicher). Beide Varianten besitzen getrennte Dateien und werden getrennt per SHA-256 geprüft; ein Modellwechsel überschreibt keinen bereits heruntergeladenen Modellstand.
+- **Gemma 4 E4B** ist das Standardprofil auf Geräten ab 9 GB RAM. Der offizielle LiteRT-LM-Export ist ungefähr 3,66 GB groß. Vor dem Download werden mindestens 4,5 GB freier Speicher verlangt.
+- **Gemma 4 E2B** bleibt als ausgewogenes multimodales Profil verfügbar (ungefähr 2,48 GB Download; mindestens 3,25 GB freier Speicher). **SmolLM2 360M** ist als RAM-sparendes Textmodell für Geräte mit 4–6 GB RAM ergänzt (ungefähr 374 MB Download; mindestens 700 MB freier Speicher). Jedes Modell hat eine eigene Datei und SHA-256-Prüfung; ein Modellwechsel überschreibt keinen bereits heruntergeladenen Modellstand.
 - Der Modell-Download ist fortsetzbar. Vor Aktivierung wird die vollständige Datei anhand einer fest hinterlegten SHA-256-Prüfsumme verifiziert.
 - Textanfragen laufen nach dem Download ohne API-Key, ohne Ollama-App und ohne lokalen Server direkt auf dem Telefon. Der integrierte On-device-Anbieter ist die Standardauswahl; optionale Cloud-Anbieter müssen aktiv ausgewählt werden. Kostenpflichtige API-Aufrufe bleiben bis zur gesonderten Freigabe gesperrt.
 - Der vorhandene „Jarvis Eye“-Kamerapfad kann Bildbytes an den lokalen Gemma-4-Pfad übergeben. Im On-device-Modus wird dafür keine Cloud-API aufgerufen.
-- Der lokale Android-Pfad aktiviert Text-, Vision- und Audio-Backends. GPU wird für Text/Vision versucht; bei einem Initialisierungsfehler wird auf CPU für Text, Vision und Audio zurückgefallen.
+- Gemma 4 E2B/E4B aktiviert Text-, Vision- und Audio-Backends. GPU wird für Text/Vision versucht; bei einem Initialisierungsfehler wird auf CPU für Text, Vision und Audio zurückgefallen. SmolLM2 verwendet CPU mit zwei Threads und initialisiert keine Vision-/Audio-Backends.
 - Eine lokale Audio-Clip-Schnittstelle nimmt Audio-Bytes entgegen. **Eine eigene Mikrofon-Aufnahmefunktion mit sichtbarer Aufnahme-Steuerung ist noch nicht angebunden.** Die bestehende Android-Spracherkennung bleibt davon getrennt und ist noch nicht als vollständig offline auf dem Samsung S25 abgenommen.
 - Fehler bei der Bildanalyse werden nicht mehr als erfolgreiche Analyse ausgegeben, sondern als Fehler an den aufrufenden Dienst weitergereicht.
 - Live-Web-Werkzeuge benötigen weiterhin Internet. Auch die erstmaligen Modell-Downloads benötigen Internet; nach erfolgreichem Download bleibt die lokale Inferenz offline nutzbar.
@@ -92,6 +92,28 @@ Dateien: `network_audit_service.dart`, `network_audit_dialog.dart`
 - Die Zeitangabe heißt Scan-Dauer und wird nicht mehr als Ping-Latenz ausgegeben.
 - Der angezeigte Wert ist ausdrücklich nur ein vorläufiger Port-Exposure-Indikator. Der Scanner inventarisiert nicht das gesamte lokale Subnetz.
 
+### Geräteprofile für lokale KI
+
+Die lokale Modellwahl richtet sich nach dem vom Android-System gemeldeten physischen RAM:
+
+- **4–6 GB RAM:** SmolLM2 360M als kompaktes Textmodell. Download ca. 374 MB, Apache-2.0-Lizenz, LiteRT-LM-kompatibel. Die App nutzt CPU mit zwei Threads und initialisiert keine GPU-, Bild- oder Audio-Backends. Dies ist das vorgesehene Profil für das Lenovo-Tablet mit 4 GB RAM.
+- **6–9 GB RAM:** Gemma 4 E2B als ausgewogenes multimodales Profil.
+- **Ab 9 GB RAM:** Gemma 4 E4B als leistungsstärkstes multimodales Profil.
+- Ein Modell oberhalb des erkannten Geräteprofils kann nicht neu ausgewählt oder heruntergeladen werden. Bereits vorhandene Dateien bleiben erhalten.
+
+Die RAM-Schwellen sind konservative Auswahlregeln, keine Garantie für eine bestimmte Geschwindigkeit. Tatsächlicher Arbeitsspeicher, Temperatur, Akku und Stabilität sind auf beiden Geräten zu messen. SmolLM2 ist ein kleineres Textmodell und erreicht nicht dieselbe Antwortqualität oder Bild-/Audio-Fähigkeit wie Gemma 4.
+
+### Externe Mediengeneratoren
+
+JARVIS zeigt optionale Browser-Verknüpfungen zu externen Diensten. Das sind keine integrierten lokalen Generatoren und keine API-Verbindungen:
+
+- Perchance AI Image Generator: kostenloser externer Text-zu-Bild-Generator.
+- Google Vids: bis zu drei KI-Videos pro Monat mit jeweils bis zu 15 Sekunden ohne Zusatzkosten mit Google-Konto (Stand der Google-Ankündigung vom 05.11.2026).
+- Digen AI MiniMax H3: kostenloser Zugriff nur begrenzt, mit 360p und maximal 5 Sekunden. Die Tarifseite nennt für H3 30 Credits je 5 Sekunden bzw. 50 Credits je 10 Sekunden, sofern der gewählte Tarif diese Länge unterstützt. Digen Ultra: USD 4,99 monatlich oder USD 2,99 pro Monat bei Jahresabrechnung.
+- There’s An AI For That: Verzeichnis zur Suche nach weiteren KI-Tools, kein eigener Generator.
+
+Prompts und hochgeladene Medien können an externe Anbieter übertragen werden. JARVIS löst über diese Links keine Käufe, API-Aufrufe oder Abos aus.
+
 ## 2. Weiterhin offene Punkte
 
 ### Echte Geräteabnahme auf dem Samsung S25
@@ -121,11 +143,13 @@ Der Scanner prüft ausgewählte Ziele (Gateway, eigenes Gerät, ARP-Einträge un
 - Das Repository ist öffentlich. Vor dem Hinterlegen eines API-Keys, Telegram-Tokens, Home-Assistant-Tokens oder Release-Keystores muss der Besitzer das Repository auf **Private** umstellen.
 - In diesem Arbeitszweig sind keine Zugangsdaten oder privaten Signaturschlüssel enthalten.
 
-## 3. Noch notwendige Geräteabnahme auf dem Samsung S25
+## 3. Noch notwendige Geräteabnahme auf dem Samsung S25 und Lenovo-Tablet
 
-Nach einem erfolgreichen CI-Build sind mindestens folgende Punkte auf dem echten Gerät zu prüfen und zu protokollieren:
+Nach einem erfolgreichen CI-Build sind mindestens folgende Punkte auf den echten Geräten zu prüfen und zu protokollieren:
 
 1. Preview-APK parallel zur vorhandenen App installieren; prüfen, dass Paket und lokale Daten der bestehenden Installation unberührt bleiben.
+2. Auf dem Galaxy S25 das E4B-Profil, multimodale GPU-Verarbeitung und CPU-Fallback testen; auf dem Lenovo-Tablet mit 4 GB RAM die automatische Auswahl von SmolLM2 360M bestätigen.
+3. Auf dem Lenovo-Tablet RAM-Verbrauch, Temperatur, Akku, UI-Reaktionszeit und App-Stabilität während mehrerer Chat-Runden prüfen. Bild-/Audioanfragen müssen beim Text-only-Modell klar abgewiesen werden.
 2. Erststart, Upgrade und automatische Migration der bisherigen Zugangsdaten.
 3. App-Neustart und erneutes Lesen/Speichern der getrennten API-Keys für mehrere Cloud-Anbieter.
 4. Lokalen Gemma-Download, Fortsetzen nach Unterbrechung, Prüfsummenprüfung, Modell-Start und Speicherfreigabe testen.
