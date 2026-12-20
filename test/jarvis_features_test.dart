@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:private_agent/models/task_step.dart';
@@ -41,10 +42,71 @@ import 'package:private_agent/services/todo_service.dart';
 import 'package:private_agent/services/vision_perception_service.dart';
 import 'package:private_agent/services/workflow_service.dart';
 
+final Map<String, String> _secureStorageValues = <String, String>{};
+
+final List<MethodCall> _onDeviceAiCalls = <MethodCall>[];
+
+void _installOnDeviceAiMock() {
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(
+    const MethodChannel('com.privateagent/on_device_ai'),
+    (MethodCall call) async {
+      _onDeviceAiCalls.add(call);
+      switch (call.method) {
+        case 'generate':
+          return 'Local multimodal response';
+        case 'status':
+          return <String, Object>{
+            'modelInstalled': true,
+            'modelLoaded': false,
+            'backend': 'not loaded',
+          };
+        case 'deleteModel':
+        case 'unloadModel':
+          return <String, Object>{'modelInstalled': false, 'modelLoaded': false};
+        default:
+          throw MissingPluginException('No on-device AI mock for ${call.method}.');
+      }
+    },
+  );
+}
+
+
+void _installSecureStorageMock() {
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(
+    const MethodChannel('com.privateagent/security'),
+    (MethodCall call) async {
+      final arguments = call.arguments as Map<dynamic, dynamic>? ?? const {};
+      final key = arguments['key']?.toString() ?? '';
+      switch (call.method) {
+        case 'readSecret':
+          return _secureStorageValues[key];
+        case 'writeSecret':
+          _secureStorageValues[key] = arguments['value']?.toString() ?? '';
+          return true;
+        case 'deleteSecret':
+          _secureStorageValues.remove(key);
+          return true;
+        default:
+          throw MissingPluginException(
+            'No secure-storage mock for ${call.method}.',
+          );
+      }
+    },
+  );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() {
+    _installSecureStorageMock();
+    _installOnDeviceAiMock();
+  });
 
   setUp(() async {
+    _secureStorageValues.clear();
+    _onDeviceAiCalls.clear();
     SharedPreferences.setMockInitialValues({});
   });
 
@@ -215,6 +277,18 @@ void main() {
       final highRisk = security.evaluateActionRisk('Transfer money and delete all personal messages');
       expect(highRisk.riskLevel, RiskLevel.high);
       expect(highRisk.requiresConfirmation, isTrue);
+
+      final sendMessage = security.evaluateActionRisk('Send a message to Alex');
+      expect(sendMessage.riskLevel, RiskLevel.high);
+      expect(sendMessage.requiresConfirmation, isTrue);
+
+      final phoneCall = security.evaluateActionRisk('Call Alex');
+      expect(phoneCall.riskLevel, RiskLevel.high);
+      expect(phoneCall.requiresConfirmation, isTrue);
+
+      final publishPost = security.evaluateActionRisk('Publish this post');
+      expect(publishPost.riskLevel, RiskLevel.high);
+      expect(publishPost.requiresConfirmation, isTrue);
     });
   });
 
@@ -246,6 +320,16 @@ void main() {
         body: 'I have arrived safely',
       );
       expect(smsDraft.channel, MessageChannel.sms);
+    });
+  });
+
+  group('AI language behavior', () {
+    test('Chat prompts require replies in the user language', () {
+      final prompt = AiService.instance.buildChatSystemPrompt(
+        'Hallo Jarvis, wie geht es dir?',
+      );
+      expect(prompt, contains("same language as the user's latest message"));
+      expect(prompt, contains('natural, fluent German'));
     });
   });
 
@@ -955,13 +1039,32 @@ void main() {
         devices: [dev],
         securityScore: 85,
         vulnerabilities: ['RTSP Video feed exposed on port 554'],
-        pingLatencyMs: 12,
+        scanDurationMs: 12,
         auditedAt: DateTime.now(),
       );
 
       expect(report.totalDevicesFound, 4);
       expect(report.securityScore, 85);
       expect(report.vulnerabilities.first, contains('RTSP Video feed'));
+
+      final failedReport = NetworkAuditReport(
+        localIp: 'Unavailable',
+        subnetPrefix: 'Subnet unavailable',
+        totalDevicesFound: 0,
+        devices: const [],
+        securityScore: -1,
+        vulnerabilities: const [
+          'Network scan failed; no security assessment is available.',
+        ],
+        scanDurationMs: 0,
+        isSuccessful: false,
+        errorMessage: 'permission denied',
+        auditedAt: DateTime.now(),
+      );
+      expect(failedReport.isSuccessful, isFalse);
+      expect(failedReport.devices, isEmpty);
+      expect(failedReport.securityScore, -1);
+      expect(failedReport.errorMessage, 'permission denied');
     });
 
     test('9. JarvisIntent.fallback routes all 9 superpowers to correct intents', () {
@@ -1003,4 +1106,151 @@ void main() {
       expect(settings.jarvisScreenStyle, JarvisScreenStyle.arcReactor);
     });
   });
+
+  group('Provider-specific encrypted API keys', () {
+    test('Keeps each cloud provider API key separate when switching providers', () async {
+      final settings = SettingsService.instance;
+      await settings.init();
+
+      await settings.setProvider('openai');
+      await settings.setApiKey('test-openai-key');
+      expect(settings.apiKey, 'test-openai-key');
+
+      await settings.setProvider('deepseek');
+      expect(settings.apiKey, isEmpty);
+      await settings.setApiKey('test-deepseek-key');
+      expect(settings.apiKey, 'test-deepseek-key');
+
+      await settings.setProvider('openai');
+      expect(settings.apiKey, 'test-openai-key');
+
+      await settings.setProvider('on_device');
+    });
+  });
+
+  group('AI provider pricing and spend protection', () {
+    test('Blocks paid requests until explicit provider-specific consent', () async {
+      final settings = SettingsService.instance;
+      await settings.init();
+
+      await settings.setProvider('openai');
+      expect(settings.paidUsageAuthorized, isFalse);
+      await expectLater(
+        AiService.instance.chat(message: 'This must not reach the API.'),
+        throwsA(
+          isA<AiException>().having(
+            (error) => error.message,
+            'message',
+            contains('Paid API requests are blocked'),
+          ),
+        ),
+      );
+
+      await settings.setPaidUsageAuthorized(true);
+      expect(settings.paidUsageAuthorized, isTrue);
+
+      // Changing provider revokes the previous provider's paid consent.
+      await settings.setProvider('deepseek');
+      expect(settings.paidUsageAuthorized, isFalse);
+      await expectLater(
+        settings.setModel('unpriced-model-override'),
+        throwsStateError,
+      );
+      await expectLater(
+        settings.setBaseUrl('https://unverified.example/v1'),
+        throwsStateError,
+      );
+    });
+
+    test('Requires free-tier acknowledgement and blocks unpriced custom endpoints', () async {
+      final settings = SettingsService.instance;
+      await settings.setProvider('gemini_free');
+      expect(settings.freeTierConfirmed, isFalse);
+
+      await expectLater(
+        AiService.instance.chat(message: 'This must not reach the API.'),
+        throwsA(
+          isA<AiException>().having(
+            (error) => error.message,
+            'message',
+            contains('remains on its free tier'),
+          ),
+        ),
+      );
+
+      await settings.setFreeTierConfirmed(true);
+      expect(settings.freeTierConfirmed, isTrue);
+      // Without a key, the request must stop before any network call.
+      await expectLater(
+        AiService.instance.chat(message: 'No network call expected.'),
+        throwsA(
+          isA<AiException>().having(
+            (error) => error.message,
+            'message',
+            contains('No API key configured'),
+          ),
+        ),
+      );
+
+      await settings.setProvider('custom');
+      await expectLater(
+        settings.setPaidUsageAuthorized(true),
+        throwsStateError,
+      );
+      await expectLater(
+        AiService.instance.chat(message: 'This custom endpoint is unpriced.'),
+        throwsA(
+          isA<AiException>().having(
+            (error) => error.message,
+            'message',
+            contains('pricing and billing model have not been verified'),
+          ),
+        ),
+      );
+
+      await settings.setProvider('on_device');
+    });
+  });
+
+  group('Local Gemma multimodal routing', () {
+    test('Routes Jarvis Eye image analysis through the local model', () async {
+      final settings = SettingsService.instance;
+      await settings.init();
+      await settings.setProvider('on_device');
+
+      final result = await AiService.instance.completeMultimodal(
+        prompt: 'Describe the object in this photo.',
+        base64Image: 'data:image/jpeg;base64,aGVsbG8=',
+      );
+
+      expect(result, 'Local multimodal response');
+      expect(_onDeviceAiCalls, hasLength(1));
+      final arguments = Map<String, dynamic>.from(
+        _onDeviceAiCalls.single.arguments as Map,
+      );
+      expect(arguments['message'], 'Describe the object in this photo.');
+      expect(arguments['imageBase64'], 'aGVsbG8=');
+    });
+
+    test('Routes an audio clip through the local model without a cloud provider', () async {
+      final settings = SettingsService.instance;
+      await settings.init();
+      await settings.setProvider('on_device');
+
+      final result = await AiService.instance.completeAudioMultimodal(
+        prompt: 'Transcribe the spoken words.',
+        base64Audio: 'data:audio/wav;base64,YXVkaW8=',
+        format: 'wav',
+      );
+
+      expect(result, 'Local multimodal response');
+      expect(_onDeviceAiCalls, hasLength(1));
+      final arguments = Map<String, dynamic>.from(
+        _onDeviceAiCalls.single.arguments as Map,
+      );
+      expect(arguments['message'], 'Transcribe the spoken words.');
+      expect(arguments['audioBase64'], 'YXVkaW8=');
+    });
+  });
+
 }

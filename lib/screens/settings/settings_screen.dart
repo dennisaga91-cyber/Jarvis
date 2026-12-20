@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../services/ai_service.dart';
 import '../../services/personality_service.dart';
 import '../../services/settings_service.dart';
 import '../../services/telegram_service.dart';
@@ -31,6 +34,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _obscureToken = true;
 
   String _lastSyncedProvider = '';
+  StreamSubscription<dynamic>? _onDeviceProgressSubscription;
+  bool _onDeviceDownloading = false;
+  bool _onDeviceModelInstalled = false;
+  bool _onDeviceModelLoaded = false;
+  int _onDeviceDownloadedBytes = 0;
+  int _onDeviceTotalBytes = -1;
+  double? _onDeviceProgress;
+  String? _onDeviceStatusMessage;
 
   @override
   void initState() {
@@ -42,6 +53,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _chatsController =
         TextEditingController(text: _settings.telegramAllowedChats.join(', '));
     _lastSyncedProvider = _settings.provider;
+
+    _onDeviceProgressSubscription = AiService.instance.onDeviceEvents.listen(
+      (event) {
+        if (!mounted || event is! Map) return;
+        final state = event['state']?.toString() ?? '';
+        setState(() {
+          _onDeviceDownloading = state == 'starting' ||
+              state == 'downloading' ||
+              state == 'verifying';
+          _onDeviceDownloadedBytes =
+              (event['downloadedBytes'] as num?)?.toInt() ?? _onDeviceDownloadedBytes;
+          _onDeviceTotalBytes =
+              (event['totalBytes'] as num?)?.toInt() ?? _onDeviceTotalBytes;
+          final progress = (event['progress'] as num?)?.toDouble() ?? -1.0;
+          _onDeviceProgress = progress >= 0 ? progress : null;
+          if (state == 'error') {
+            _onDeviceStatusMessage = event['error']?.toString();
+          } else if (state == 'verifying') {
+            _onDeviceStatusMessage = 'Download complete. Verifying model integrity…';
+          } else if (state == 'complete') {
+            _onDeviceStatusMessage = 'Gemma 4 downloaded and verified.';
+          } else if (state == 'downloading') {
+            _onDeviceStatusMessage = 'Downloading Gemma 4…';
+          }
+        });
+        if (state == 'complete') {
+          unawaited(_refreshOnDeviceStatus());
+        }
+      },
+      onError: (Object error) {
+        if (mounted) setState(() => _onDeviceStatusMessage = error.toString());
+      },
+    );
+    unawaited(_refreshOnDeviceStatus());
 
     PersonalityService.instance.init().then((_) {
       if (mounted) setState(() {});
@@ -67,6 +112,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   void dispose() {
+    unawaited(_onDeviceProgressSubscription?.cancel());
     _settings.removeListener(_onSettingsChanged);
     _telegram.removeListener(_onTelegramChanged);
     PersonalityService.instance.removeListener(_onServiceChanged);
@@ -97,8 +143,108 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _lastSyncedProvider = _settings.provider;
       _baseUrlController.text = _settings.baseUrl;
       _modelController.text = _settings.model;
+      _apiKeyController.text = _settings.apiKey;
     }
     setState(() {});
+    if (_settings.provider == 'on_device') {
+      unawaited(_refreshOnDeviceStatus());
+    }
+  }
+
+  Future<void> _refreshOnDeviceStatus() async {
+    try {
+      final status = await AiService.instance.getOnDeviceStatus();
+      if (!mounted) return;
+      setState(() {
+        _onDeviceModelInstalled = status['modelInstalled'] == true;
+        _onDeviceModelLoaded = status['modelLoaded'] == true;
+        if (!_onDeviceDownloading) {
+          _onDeviceDownloadedBytes =
+              (status['modelSizeBytes'] as num?)?.toInt() ?? 0;
+          _onDeviceStatusMessage = status['lastError']?.toString();
+        }
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() => _onDeviceStatusMessage = error.toString());
+      }
+    }
+  }
+
+  Future<void> _downloadOnDeviceModel() async {
+    if (_onDeviceDownloading) return;
+    setState(() {
+      _onDeviceDownloading = true;
+      _onDeviceDownloadedBytes = 0;
+      _onDeviceTotalBytes = -1;
+      _onDeviceProgress = null;
+      _onDeviceStatusMessage = 'Preparing model download…';
+    });
+    try {
+      await AiService.instance.downloadOnDeviceModel();
+      await _refreshOnDeviceStatus();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Gemma 4 is downloaded and verified.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _onDeviceDownloading = false;
+        _onDeviceStatusMessage = error.toString();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Model download failed: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _onDeviceDownloading = false);
+    }
+  }
+
+  Future<void> _deleteOnDeviceModel() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove local AI model?'),
+        content: const Text(
+          'This removes the downloaded Gemma 4 model from Jarvis storage. '
+          'You can download it again later.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove model'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await AiService.instance.deleteOnDeviceModel();
+      await _refreshOnDeviceStatus();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Local model removed.')),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not remove model: $error')),
+        );
+      }
+    }
+  }
+
+  String _formatModelBytes(int bytes) {
+    if (bytes <= 0) return '0 MB';
+    if (bytes >= 1024 * 1024 * 1024) {
+      return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GiB';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(0)} MiB';
   }
 
   void _onTelegramChanged() {
@@ -127,56 +273,101 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _chatsController.text.trim() != _settings.telegramAllowedChats.join(', ');
 
   Future<void> _saveTelegramSettings() async {
-    await _settings.setTelegramToken(_tokenController.text.trim());
-    await _settings.setTelegramAllowedChats(
-      _chatsController.text
-          .split(RegExp(r'[,\s]+'))
-          .where((s) => s.isNotEmpty)
-          .toList(),
-    );
-    if (_settings.telegramEnabled) {
-      await _telegram.restart();
-    }
-    if (!mounted) return;
-    setState(() {});
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: const Row(
-            children: [
-              Icon(Icons.check_circle_outline, color: Colors.greenAccent, size: 20),
-              SizedBox(width: 10),
-              Text('Telegram configuration saved & reloaded'),
-            ],
-          ),
-          duration: const Duration(seconds: 2),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        ),
+    try {
+      await _settings.setTelegramToken(_tokenController.text.trim());
+      await _settings.setTelegramAllowedChats(
+        _chatsController.text
+            .split(RegExp(r'[,\\s]+'))
+            .where((value) => value.isNotEmpty)
+            .toList(),
       );
+      if (_settings.telegramEnabled && _settings.telegramCanStart) {
+        await _telegram.restart();
+      } else {
+        _telegram.stop();
+      }
+      if (!mounted) return;
+      setState(() {});
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: const Row(
+              children: [
+                Icon(Icons.check_circle_outline, color: Colors.greenAccent, size: 20),
+                SizedBox(width: 10),
+                Text('Telegram settings saved; only listed Chat IDs are trusted'),
+              ],
+            ),
+            duration: const Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+        );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Secure save failed: $error')),
+      );
+    }
   }
 
   Future<void> _saveAiSettings() async {
-    await _settings.setBaseUrl(_baseUrlController.text);
-    await _settings.setApiKey(_apiKeyController.text);
-    await _settings.setModel(_modelController.text);
+    try {
+      if (_settings.providerEndpointEditable) {
+        await _settings.setBaseUrl(_baseUrlController.text);
+        await _settings.setModel(_modelController.text);
+      }
+      await _settings.setApiKey(_apiKeyController.text);
+      if (!mounted) return;
+      setState(() {});
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: const Row(
+              children: [
+                Icon(Icons.check_circle_outline, color: Colors.greenAccent, size: 20),
+                SizedBox(width: 10),
+                Text('AI provider settings saved securely'),
+              ],
+            ),
+            duration: const Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+        );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Secure save failed: $error')),
+      );
+    }
+  }
+
+  Future<void> _testAiConnection() async {
+    if (_aiDirty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Save the AI settings before testing the connection.')),
+      );
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Testing AI connection…'),
+        duration: Duration(seconds: 15),
+      ),
+    );
+    final result = await AiService.instance.testConnection();
     if (!mounted) return;
-    setState(() {});
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: const Row(
-            children: [
-              Icon(Icons.check_circle_outline, color: Colors.greenAccent, size: 20),
-              SizedBox(width: 10),
-              Text('AI provider settings saved successfully'),
-            ],
-          ),
-          duration: const Duration(seconds: 2),
+          content: Text(result),
+          duration: const Duration(seconds: 8),
           behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         ),
       );
   }
@@ -244,12 +435,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
               children: [
+                if (_settings.secureStorageError != null) ...[
+                  _secureStorageWarningCard(),
+                  const SizedBox(height: 18),
+                ],
                 _sectionHeader(
                   icon: Icons.psychology_rounded,
                   title: 'AI Intelligence Engine',
                   color: const Color(0xFF818CF8),
                 ),
                 _aiProviderCard(),
+                if (_settings.provider == 'on_device') ...[
+                  const SizedBox(height: 12),
+                  _onDeviceAiCard(),
+                ],
                 const SizedBox(height: 22),
 
                 _sectionHeader(
@@ -298,6 +497,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Widget _secureStorageWarningCard() {
+    return Card(
+      color: Theme.of(context).colorScheme.errorContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.lock_open_rounded,
+                    color: Theme.of(context).colorScheme.onErrorContainer),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Secure credential storage unavailable',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onErrorContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Jarvis has disabled API, Telegram and Smart Home credentials because Android Keystore storage could not be verified. Do not enter credentials until this warning is resolved.\n\n${_settings.secureStorageError}',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onErrorContainer,
+                  ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _sectionHeader({
     required IconData icon,
     required String title,
@@ -330,7 +566,161 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Future<void> _togglePaidUsage(
+    bool enabled,
+    AiProviderBillingInfo billing,
+  ) async {
+    if (!enabled) {
+      await _settings.setPaidUsageAuthorized(false);
+      if (mounted) setState(() {});
+      return;
+    }
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Kostenpflichtige KI-Nutzung freigeben?'),
+        content: Text(
+          'Du erlaubst JARVIS, Anfragen an diesen Anbieter kostenpflichtig zu senden.\n\n'
+          'Abo: ${billing.subscription}\n\n'
+          'Usage: ${billing.usage}\n\n'
+          'Die Kosten werden direkt vom Anbieter abgerechnet. JARVIS kann das externe Anbieter-Konto nicht selbst begrenzen.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Abbrechen'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Kostenpflichtige Nutzung erlauben'),
+          ),
+        ],
+      ),
+    );
+    if (accepted == true) {
+      await _settings.setPaidUsageAuthorized(true);
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _toggleFreeTierConfirmation(bool enabled) async {
+    await _settings.setFreeTierConfirmed(enabled);
+    if (mounted) setState(() {});
+  }
+
+  Widget _providerBillingCard(AiProviderBillingInfo billing) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 14),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.25),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Kosten & Kontingent', style: TextStyle(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text(
+            'Preisstand: ${SettingsService.providerPricingCheckedAt}. Vor Verwendung bitte den offiziellen Tariflink prüfen.',
+            style: TextStyle(
+              fontSize: 10.5,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _billingLine('Abo', billing.subscription),
+          const SizedBox(height: 6),
+          _billingLine('Usage', billing.usage),
+          if (billing.quota.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            _billingLine('Kontingent', billing.quota),
+          ],
+          if (billing.privacy.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            _billingLine('Datenschutz', billing.privacy),
+          ],
+          if (billing.pricingUrl.isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => launchUrl(
+                  Uri.parse(billing.pricingUrl),
+                  mode: LaunchMode.externalApplication,
+                ),
+                icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                label: const Text('Offizielle Preise & Limits öffnen'),
+              ),
+            ),
+          if (billing.requiresFreeTierConfirmation) ...[
+            const Divider(height: 18),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Externes Konto bleibt im Gratis-Tarif',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+              subtitle: const Text(
+                'Ich bestätige, dass für dieses Konto/Projekt keine kostenpflichtige Abrechnung aktiviert ist. JARVIS kann spätere Tarifänderungen beim Anbieter nicht erkennen.',
+                style: TextStyle(fontSize: 11.5),
+              ),
+              value: _settings.freeTierConfirmed,
+              onChanged: _toggleFreeTierConfirmation,
+            ),
+          ],
+          if (billing.requiresPaidConsent && billing.canAuthorizePaidUsage) ...[
+            const Divider(height: 18),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Kostenpflichtige API-Anfragen erlauben',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+              subtitle: Text(
+                _settings.paidUsageAuthorized
+                    ? 'Für diesen Anbieter ausdrücklich freigegeben.'
+                    : 'Gesperrt. Erst nach deiner ausdrücklichen Bestätigung können kostenpflichtige Anfragen gesendet werden.',
+                style: const TextStyle(fontSize: 11.5),
+              ),
+              value: _settings.paidUsageAuthorized,
+              onChanged: (value) => _togglePaidUsage(value, billing),
+            ),
+          ],
+          if (!billing.canAuthorizePaidUsage) ...[
+            const Divider(height: 18),
+            const Text(
+              'Gesperrt: Für diesen eigenen Endpunkt sind Preis und Abrechnung nicht verifiziert. Hinterlege erst bestätigte Kosteninformationen, bevor kostenpflichtige Nutzung freigegeben werden kann.',
+              style: TextStyle(fontSize: 11.5, color: Colors.amber),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _billingLine(String title, String value) {
+    return RichText(
+      text: TextSpan(
+        style: TextStyle(
+          fontSize: 11.5,
+          height: 1.35,
+          color: Theme.of(context).colorScheme.onSurface,
+        ),
+        children: [
+          TextSpan(text: '$title: ', style: const TextStyle(fontWeight: FontWeight.w800)),
+          TextSpan(text: value),
+        ],
+      ),
+    );
+  }
+
   Widget _aiProviderCard() {
+    final localProvider = _settings.provider == 'on_device';
+    final billing = SettingsService.providerBilling[_settings.provider];
     return GlassCard(
       borderRadius: 22,
       padding: const EdgeInsets.all(18),
@@ -346,84 +736,124 @@ class _SettingsScreenState extends State<SettingsScreen> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final entry in SettingsService.providers.entries)
-                GlassPill(
-                  label: entry.value.label,
-                  isSelected: _settings.provider == entry.key,
-                  onTap: () => _settings.setProvider(entry.key),
+              for (final key in SettingsService.providerDisplayOrder)
+                if (SettingsService.providers.containsKey(key))
+                  GlassPill(
+                  label: SettingsService.providers[key]!.label,
+                  isSelected: _settings.provider == key,
+                  onTap: () async {
+                    await _settings.setProvider(key);
+                    _lastSyncedProvider = _settings.provider;
+                    _baseUrlController.text = _settings.baseUrl;
+                    _modelController.text = _settings.model;
+                    _apiKeyController.text = _settings.apiKey;
+                    if (mounted) setState(() {});
+                  },
                 ),
             ],
           ),
-          const SizedBox(height: 18),
-          GlassTextField(
-            controller: _baseUrlController,
-            labelText: 'Base URL',
-            hintText: 'https://api.example.com/v1',
-            prefixIcon: const Icon(Icons.link_rounded, size: 20),
-            keyboardType: TextInputType.url,
-          ),
-          const SizedBox(height: 12),
-          GlassTextField(
-            controller: _apiKeyController,
-            labelText: 'API key',
-            obscureText: _obscureKey,
-            prefixIcon: const Icon(Icons.vpn_key_outlined, size: 20),
-            suffixIcon: IconButton(
-              icon: Icon(
-                _obscureKey ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                size: 20,
+          if (billing != null) _providerBillingCard(billing),
+          if (!localProvider) ...[
+
+            const SizedBox(height: 18),
+            if (_settings.providerEndpointEditable)
+              GlassTextField(
+                controller: _baseUrlController,
+                labelText: 'Base URL',
+                hintText: 'https://api.example.com/v1',
+                prefixIcon: const Icon(Icons.link_rounded, size: 20),
+                keyboardType: TextInputType.url,
+              )
+            else
+              _billingLine('Fester API-Endpunkt', _settings.baseUrl),
+            if (_settings.provider == 'ollama') ...[
+              const SizedBox(height: 8),
+              const Text(
+                'Ollama must already be running. 127.0.0.1 means this phone; if Ollama runs on another device, enter that device’s reachable LAN address.',
+                style: TextStyle(fontSize: 11.5, color: Colors.amber),
               ),
-              onPressed: () => setState(() => _obscureKey = !_obscureKey),
-            ),
-          ),
-          const SizedBox(height: 12),
-          GlassTextField(
-            controller: _modelController,
-            labelText: 'Model',
-            hintText: 'deepseek-chat',
-            prefixIcon: const Icon(Icons.psychology_outlined, size: 20),
-          ),
-          const SizedBox(height: 16),
-          // Save button with liquid glass styling
-          SizedBox(
-            width: double.infinity,
-            height: 48,
-            child: ElevatedButton.icon(
-              onPressed: _aiDirty ? _saveAiSettings : null,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _aiDirty
-                    ? const Color(0xFF6366F1)
-                    : Theme.of(context).colorScheme.surfaceContainerHighest,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                elevation: _aiDirty ? 4 : 0,
-              ),
-              icon: Icon(
-                _aiDirty ? Icons.save_rounded : Icons.check_circle_outline,
-                size: 18,
-              ),
-              label: Text(
-                _aiDirty ? 'Save changes' : 'Saved',
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+            ],
+            const SizedBox(height: 12),
+            GlassTextField(
+              controller: _apiKeyController,
+              labelText: 'API key',
+              obscureText: _obscureKey,
+              prefixIcon: const Icon(Icons.vpn_key_outlined, size: 20),
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _obscureKey ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                  size: 20,
+                ),
+                onPressed: () => setState(() => _obscureKey = !_obscureKey),
               ),
             ),
-          ),
-          if (_aiDirty)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Center(
-                child: Text(
-                  'Unsaved changes — tap Save to persist your API key and model.',
-                  style: TextStyle(fontSize: 11.5, color: Colors.amber),
+            const SizedBox(height: 12),
+            if (_settings.providerEndpointEditable)
+              GlassTextField(
+                controller: _modelController,
+                labelText: 'Model',
+                hintText: 'Model-ID des gewählten Anbieters',
+                prefixIcon: const Icon(Icons.psychology_outlined, size: 20),
+              )
+            else
+              _billingLine('Festes Modell', _settings.model),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton.icon(
+                onPressed: _aiDirty ? _saveAiSettings : null,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _aiDirty
+                      ? const Color(0xFF6366F1)
+                      : Theme.of(context).colorScheme.surfaceContainerHighest,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  elevation: _aiDirty ? 4 : 0,
+                ),
+                icon: Icon(
+                  _aiDirty ? Icons.save_rounded : Icons.check_circle_outline,
+                  size: 18,
+                ),
+                label: Text(
+                  _aiDirty ? 'Save changes' : 'Saved',
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
                 ),
               ),
             ),
+            if (_aiDirty)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Center(
+                  child: Text(
+                    'Unsaved changes — tap Save to persist your API key and model.',
+                    style: TextStyle(fontSize: 11.5, color: Colors.amber),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              height: 44,
+              child: OutlinedButton.icon(
+                onPressed: _aiDirty ? null : _testAiConnection,
+                icon: const Icon(Icons.network_check_rounded, size: 18),
+                label: const Text('Test AI connection and model'),
+              ),
+            ),
+          ] else ...[
+            const SizedBox(height: 14),
+            const Text(
+              'Jarvis runs the language model directly on this phone. No API key, Ollama installation, or local server is required.',
+              style: TextStyle(fontSize: 12.5),
+            ),
+          ],
           const SizedBox(height: 14),
           const Divider(height: 1),
           const SizedBox(height: 10),
           GlassSwitchTile(
             title: 'Send system prompt',
-            subtitle: 'Recommended — teaches model precise phone action schema',
+            subtitle: 'Recommended — teaches the model Jarvis’ response and action format',
             icon: Icons.code_rounded,
             value: _settings.useSystemPrompt,
             onChanged: (v) => _settings.setUseSystemPrompt(v),
@@ -447,6 +877,117 @@ class _SettingsScreenState extends State<SettingsScreen> {
             displayValue: _settings.maxTokens.toString(),
             onChanged: (v) => _settings.setMaxTokens(v.round()),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _onDeviceAiCard() {
+    final statusColor = _onDeviceModelInstalled
+        ? Colors.greenAccent
+        : Theme.of(context).colorScheme.onSurfaceVariant;
+    final progress = _onDeviceProgress;
+    return GlassCard(
+      borderRadius: 22,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.memory_rounded, color: Color(0xFF00D4FF)),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  'Gemma 4 · On-device AI',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                ),
+              ),
+              Icon(
+                _onDeviceModelInstalled ? Icons.check_circle : Icons.download_for_offline,
+                color: statusColor,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _onDeviceModelLoaded
+                ? 'Model installed and loaded locally.'
+                : _onDeviceModelInstalled
+                    ? 'Model installed. Jarvis loads it locally when you send the first message.'
+                    : 'Model not installed yet. Jarvis will run this model directly on your phone after the first download.',
+            style: const TextStyle(fontSize: 12.5),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Download: about 2.48 GB (2.31 GiB) · Keep at least 3.25 GB (about 3.0 GiB) free. '
+            'Model replies run locally after installation; live web tools still need internet. '
+            'No API key or separate Ollama app is needed.',
+            style: TextStyle(fontSize: 11.5, color: Colors.amber),
+          ),
+          if (_onDeviceDownloading) ...[
+            const SizedBox(height: 14),
+            LinearProgressIndicator(value: progress),
+            const SizedBox(height: 6),
+            Text(
+              progress != null
+                  ? '${(progress * 100).toStringAsFixed(0)}% · '
+                      '${_formatModelBytes(_onDeviceDownloadedBytes)} of '
+                      '${_formatModelBytes(_onDeviceTotalBytes)}'
+                  : 'Downloaded ${_formatModelBytes(_onDeviceDownloadedBytes)}',
+              style: const TextStyle(fontSize: 11.5),
+            ),
+          ],
+          if (_onDeviceStatusMessage != null &&
+              _onDeviceStatusMessage!.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              _onDeviceStatusMessage!,
+              style: TextStyle(
+                fontSize: 11.5,
+                color: _onDeviceStatusMessage!.toLowerCase().contains('fail') ||
+                        _onDeviceStatusMessage!.toLowerCase().contains('error')
+                    ? Theme.of(context).colorScheme.error
+                    : Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _onDeviceDownloading
+                  ? null
+                  : _onDeviceModelInstalled
+                      ? _testAiConnection
+                      : _downloadOnDeviceModel,
+              icon: Icon(
+                _onDeviceDownloading
+                    ? Icons.downloading
+                    : _onDeviceModelInstalled
+                        ? Icons.network_check
+                        : Icons.download,
+              ),
+              label: Text(
+                _onDeviceDownloading
+                    ? 'Downloading model…'
+                    : _onDeviceModelInstalled
+                        ? 'Check local AI'
+                        : 'Download and install Gemma 4',
+              ),
+            ),
+          ),
+          if (_onDeviceModelInstalled) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: TextButton.icon(
+                onPressed: _onDeviceDownloading ? null : _deleteOnDeviceModel,
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Remove downloaded model'),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -757,12 +1298,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.send_rounded,
             value: _settings.telegramEnabled,
             onChanged: (v) async {
+              if (v && !_settings.telegramCanStart) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Enter a Bot Token and at least one trusted Telegram Chat ID first.'),
+                  ),
+                );
+                return;
+              }
               await _settings.setTelegramEnabled(v);
               if (v) {
                 await _telegram.start();
               } else {
                 _telegram.stop();
               }
+            },
+          ),
+          const SizedBox(height: 12),
+          GlassSwitchTile(
+            title: 'Share task screenshots automatically',
+            subtitle: _settings.telegramShareTaskScreenshots
+                ? 'Final screen images are sent to trusted Telegram Chat IDs after remote tasks'
+                : 'Off by default; manual /screenshot commands require on-device approval',
+            icon: Icons.screenshot_monitor_rounded,
+            value: _settings.telegramShareTaskScreenshots,
+            onChanged: (value) async {
+              await _settings.setTelegramShareTaskScreenshots(value);
             },
           ),
           const SizedBox(height: 12),
@@ -783,8 +1344,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           GlassTextField(
             controller: _chatsController,
             labelText: 'Allowed Chat IDs',
-            hintText: 'Comma-separated (leave empty for auto-pairing)',
+            hintText: 'Required; comma-separated Chat IDs',
             prefixIcon: const Icon(Icons.group_outlined, size: 20),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Only these Chat IDs can control Jarvis. Unknown chats are ignored; automatic first-contact pairing is disabled.',
+            style: TextStyle(fontSize: 11.5, color: Colors.white60),
           ),
           const SizedBox(height: 14),
           SizedBox(
@@ -856,6 +1422,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     label: const Text('Unpair', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
                     onPressed: () async {
                       await _settings.setTelegramOwnerChatId('');
+                      await _settings.setTelegramEnabled(false);
+                      _telegram.stop();
                       if (!mounted) return;
                       setState(() {});
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -896,7 +1464,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                         ),
                         Text(
-                          'Send /start or /pair to your bot in Telegram to auto-pair, or enter Chat IDs above.',
+                          'Enter one or more trusted Telegram Chat IDs above and save. Other accounts cannot control this device.',
                           style: TextStyle(
                             fontSize: 11,
                             color: Theme.of(context).colorScheme.onSurfaceVariant,

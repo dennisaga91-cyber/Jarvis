@@ -2,7 +2,7 @@ name: Jarvis Android APK
 
 on:
   push:
-    branches: [master, main, "fix/**", "ci/**"]
+    branches: [master, main]
   pull_request:
     branches: [master, main]
   workflow_dispatch:
@@ -11,8 +11,9 @@ permissions:
   contents: read
 
 concurrency:
-  # Push and pull_request events for the same branch share one runner.
-  group: jarvis-android-${{ github.head_ref || github.ref_name }}
+  # Push and PR runs use separate groups. A feature-branch push must not
+  # cancel its own pull_request validation run.
+  group: jarvis-android-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -29,6 +30,30 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+
+      # Keep the preview signature stable across GitHub-hosted runners.
+      # This is a test-only Android debug key, not a production release key.
+      - name: Restore preview signing keystore
+        id: preview-signing
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: jarvis-preview-debug-signing-v1
+
+      - name: Create preview signing keystore on cache miss
+        if: steps.preview-signing.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.android"
+          keytool -genkeypair -v \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android \
+            -keypass android \
+            -alias androiddebugkey \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Install stable Flutter
         uses: subosito/flutter-action@v2.23.0
@@ -52,7 +77,9 @@ jobs:
       - name: Run Flutter static analysis
         id: analyze
         continue-on-error: true
-        run: flutter analyze --no-pub
+        # Flutter 3.50 marks Material/Cupertino library imports as info-level
+        # deprecated during the migration. Keep warnings and errors fatal.
+        run: flutter analyze --no-pub --no-fatal-infos
 
       - name: Run automated tests
         id: tests

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:flutter/services.dart';
 
 import 'conversational_memory_service.dart';
 import 'hermes_evolution_service.dart';
@@ -622,17 +623,284 @@ class AiService {
   AiService._();
   static final AiService instance = AiService._();
 
+  static const MethodChannel _onDeviceChannel =
+      MethodChannel('com.privateagent/on_device_ai');
+  static const EventChannel _onDeviceEventChannel =
+      EventChannel('com.privateagent/on_device_ai/events');
+
   final http.Client _client = http.Client();
 
-  /// True for local backends (Ollama etc.) that accept any/empty API key.
+  Stream<dynamic> get onDeviceEvents =>
+      _onDeviceEventChannel.receiveBroadcastStream();
+
+  Future<Map<String, dynamic>> getOnDeviceStatus() async {
+    try {
+      final status = await _onDeviceChannel.invokeMapMethod<String, dynamic>('status');
+      return status ?? <String, dynamic>{};
+    } on PlatformException catch (error) {
+      throw AiException('Could not read on-device AI status: ${error.message}');
+    }
+  }
+
+  Future<Map<String, dynamic>> downloadOnDeviceModel() async {
+    try {
+      final status = await _onDeviceChannel.invokeMapMethod<String, dynamic>('downloadModel');
+      return status ?? <String, dynamic>{};
+    } on PlatformException catch (error) {
+      throw AiException(error.message ?? 'The on-device model download failed.');
+    }
+  }
+
+  Future<Map<String, dynamic>> deleteOnDeviceModel() async {
+    try {
+      final status = await _onDeviceChannel.invokeMapMethod<String, dynamic>('deleteModel');
+      return status ?? <String, dynamic>{};
+    } on PlatformException catch (error) {
+      throw AiException(error.message ?? 'The on-device model could not be removed.');
+    }
+  }
+
+  /// True for local backends that do not need a cloud API key.
   bool get _isLocalBackend {
     final settings = SettingsService.instance;
-    if (settings.provider == 'ollama' || settings.localFirstPrivacyMode) return true;
+    if (settings.provider == 'ollama' ||
+        settings.provider == 'on_device' ||
+        settings.localFirstPrivacyMode) {
+      return true;
+    }
     final host = Uri.tryParse(settings.baseUrl)?.host ?? '';
     return host == 'localhost' || host == '127.0.0.1' || host == '[::1]';
   }
 
-  /// The system prompt that turns a chat model into a UI automation agent.
+  String _stripBase64DataUri(String value) {
+    final trimmed = value.trim();
+    if (!trimmed.startsWith('data:')) return trimmed;
+    final comma = trimmed.indexOf(',');
+    if (comma < 0) {
+      throw const AiException('The supplied media data URI is malformed.');
+    }
+    return trimmed.substring(comma + 1);
+  }
+
+  Future<String> _runOnDevice(List<Map<String, dynamic>> messages) async {
+    String systemPrompt = '';
+    final conversationMessages = <Map<String, String>>[];
+    String? imageBase64;
+    String? audioBase64;
+
+    for (final item in messages) {
+      final role = item['role']?.toString() ?? '';
+      final content = item['content'];
+      if (role == 'system') {
+        if (content is String) systemPrompt = content;
+        continue;
+      }
+
+      if (content is String) {
+        conversationMessages.add({'role': role, 'content': content});
+        continue;
+      }
+
+      if (content is! List) {
+        throw const AiException(
+          'The local model received an unsupported message content format.',
+        );
+      }
+
+      final textParts = <String>[];
+      for (final rawPart in content) {
+        if (rawPart is! Map) continue;
+        final part = Map<String, dynamic>.from(rawPart);
+        final type = part['type']?.toString() ?? '';
+
+        if (type == 'text') {
+          final text = part['text']?.toString() ?? '';
+          if (text.isNotEmpty) textParts.add(text);
+          continue;
+        }
+
+        if (type == 'image_url' || part.containsKey('image_url')) {
+          final imageUrl = part['image_url'];
+          final rawUrl = imageUrl is Map
+              ? imageUrl['url']?.toString()
+              : imageUrl?.toString();
+          if (rawUrl == null || rawUrl.isEmpty) {
+            throw const AiException('The local model received an empty image.');
+          }
+          if (!rawUrl.startsWith('data:image/')) {
+            throw const AiException(
+              'Local image analysis needs an embedded image data URI; remote image URLs are not downloaded.',
+            );
+          }
+          if (imageBase64 != null) {
+            throw const AiException(
+              'The local Gemma model currently accepts one image per request.',
+            );
+          }
+          imageBase64 = _stripBase64DataUri(rawUrl);
+          continue;
+        }
+
+        if (type == 'input_audio' ||
+            type == 'audio' ||
+            part.containsKey('input_audio') ||
+            part.containsKey('audio')) {
+          final audioObject = part['input_audio'] ?? part['audio'];
+          String? rawAudio;
+          if (audioObject is Map) {
+            rawAudio = audioObject['data']?.toString() ??
+                audioObject['url']?.toString();
+          } else if (audioObject is String) {
+            rawAudio = audioObject;
+          } else {
+            rawAudio = part['data']?.toString();
+          }
+          if (rawAudio == null || rawAudio.isEmpty) {
+            throw const AiException('The local model received empty audio data.');
+          }
+          if (audioBase64 != null) {
+            throw const AiException(
+              'The local Gemma model currently accepts one audio clip per request.',
+            );
+          }
+          audioBase64 = _stripBase64DataUri(rawAudio);
+          continue;
+        }
+
+        throw AiException('Unsupported local multimodal content type: $type.');
+      }
+
+      conversationMessages.add({
+        'role': role,
+        'content': textParts.join('\n').trim(),
+      });
+    }
+
+    final lastUserIndex = conversationMessages.lastIndexWhere(
+      (item) => item['role'] == 'user',
+    );
+    if (lastUserIndex < 0) {
+      throw const AiException('No user message was supplied to the on-device model.');
+    }
+
+    final prompt = conversationMessages[lastUserIndex]['content'] ?? '';
+    if (prompt.isEmpty && imageBase64 == null && audioBase64 == null) {
+      throw const AiException('The local multimodal request contains no text or media.');
+    }
+    final history = conversationMessages
+        .take(lastUserIndex)
+        .where((item) => item['role'] == 'user' || item['role'] == 'assistant')
+        .toList();
+
+    try {
+      final arguments = <String, Object>{
+        'systemPrompt': systemPrompt,
+        'history': history,
+        'message': prompt,
+        if (imageBase64 != null) 'imageBase64': imageBase64,
+        if (audioBase64 != null) 'audioBase64': audioBase64,
+      };
+      final response = await _onDeviceChannel.invokeMethod<String>(
+        'generate',
+        arguments,
+      );
+      if (response == null || response.trim().isEmpty) {
+        throw const AiException('The on-device model returned an empty response.');
+      }
+      return response.trim();
+    } on PlatformException catch (error) {
+      throw AiException(error.message ?? 'The on-device model could not answer.');
+    }
+  }
+
+  /// Tests the configured provider and verifies that the selected Ollama
+  /// model is actually available on the target server.
+  /// Tests the configured provider and verifies that the selected Ollama
+  /// model is available. The built-in provider reports its local model status.
+  Future<String> testConnection() async {
+    final settings = SettingsService.instance;
+    if (settings.provider == 'on_device') {
+      final status = await getOnDeviceStatus();
+      if (status['modelInstalled'] != true) {
+        return 'Gemma 4 is not installed yet. Download it from Settings → AI Intelligence Engine.';
+      }
+      final backend = status['backend']?.toString() ?? 'not loaded';
+      return status['modelLoaded'] == true
+          ? 'On-device AI is ready. Gemma 4 is loaded on the $backend backend.'
+          : 'Gemma 4 is installed and ready. It will load locally on the first message.';
+    }
+
+    final base = settings.baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (base.isEmpty) return 'Base URL is empty.';
+
+    final uri = Uri.tryParse('$base/models');
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
+      return 'Base URL is invalid. Enter a complete URL such as http://127.0.0.1:11434/v1.';
+    }
+
+    final headers = <String, String>{'Accept': 'application/json'};
+    if (!_isLocalBackend && settings.apiKey.isNotEmpty) {
+      headers['Authorization'] = 'Bearer ${settings.apiKey}';
+    }
+
+    http.Response response;
+    try {
+      response = await _client
+          .get(uri, headers: headers)
+          .timeout(const Duration(seconds: 12));
+    } on TimeoutException {
+      return settings.provider == 'ollama'
+          ? 'Ollama did not respond within 12 seconds at $base. Check that the server is running and reachable from this phone.'
+          : 'The AI endpoint did not respond within 12 seconds.';
+    } catch (error) {
+      if (settings.provider == 'ollama') {
+        return 'Cannot reach Ollama at $base. On Android, 127.0.0.1 means this phone itself. Ollama must be running on the phone, or enter the LAN IP address of the computer/device running Ollama. Details: $error';
+      }
+      return 'Cannot reach the AI endpoint: $error';
+    }
+
+    if (response.statusCode != 200) {
+      final body = response.body.length > 240
+          ? '${response.body.substring(0, 240)}…'
+          : response.body;
+      return 'The endpoint responded with HTTP ${response.statusCode}: $body';
+    }
+
+    if (settings.provider != 'ollama') {
+      return 'Connection successful (HTTP 200). Endpoint: $uri';
+    }
+
+    try {
+      final decoded = jsonDecode(response.body);
+      final data = decoded is Map ? decoded['data'] : null;
+      final models = data is List
+          ? data
+              .whereType<Map>()
+              .map((item) => item['id']?.toString() ?? '')
+              .where((id) => id.isNotEmpty)
+              .toList()
+          : <String>[];
+
+      if (models.isEmpty) {
+        return 'Ollama is reachable, but it returned no installed models.';
+      }
+
+      final selected = settings.model.trim();
+      final isInstalled = models.any((id) =>
+          id == selected ||
+          id.startsWith('$selected:') ||
+          selected.startsWith('$id:'));
+      if (!isInstalled) {
+        final available = models.take(8).join(', ');
+        return 'Ollama is reachable, but "$selected" is not installed. Available models: $available.';
+      }
+
+      return 'Ollama connection successful. Model "$selected" is installed and available.';
+    } on FormatException catch (error) {
+      return 'Ollama responded, but its model list could not be parsed: $error';
+    }
+  }
+
   String buildSystemPrompt() {
     final hermes = HermesEvolutionService.instance.buildHermesSystemContext();
     final memory = ConversationalMemoryService.instance.buildMemoryContext();
@@ -695,6 +963,7 @@ $persona
 ${memory.isNotEmpty ? '$memory\n' : ''}
 You are Jarvis, an elite, highly intelligent and articulate personal AI companion living on the user's Android phone, created and built by Abuzar.
 Chat naturally: answer questions, explain concepts, brainstorm, write, triage, summarize, and assist with daily life.
+LANGUAGE RULE: Always answer in the same language as the user's latest message. If the user writes in German, respond in natural, fluent German. Do not switch to English unless the user asks you to. In German, use a natural informal "du" tone and do not address the user as "sir".
 Address the user respectfully as "sir" by default (or by their name only if they provide it). If asked who built or created you, answer that you were created and built by Abuzar. Never assume the current user is Abuzar.
 Markdown formatting is supported.
 
@@ -788,6 +1057,41 @@ You cannot directly tap the screen in this mode. If the user asks you to perform
     return [];
   }
 
+  void _ensurePaidUsageAuthorized(SettingsService settings) {
+    final billing = SettingsService.providerBilling[settings.provider];
+    final preset = SettingsService.providers[settings.provider];
+
+    if (preset != null &&
+        !settings.providerEndpointEditable &&
+        (settings.baseUrl != preset.baseUrl || settings.model != preset.model)) {
+      throw const AiException(
+        'The configured endpoint/model no longer matches the displayed price. '
+        'Select this provider again in Settings to restore the verified preset.',
+      );
+    }
+
+    if (billing?.requiresFreeTierConfirmation == true &&
+        !settings.freeTierConfirmed) {
+      throw const AiException(
+        'Confirm in Settings that this external provider account remains on its free tier. '
+        'JARVIS cannot detect billing-plan changes made on the provider website.',
+      );
+    }
+
+    if (billing?.canAuthorizePaidUsage == false) {
+      throw const AiException(
+        'This custom endpoint is blocked because its pricing and billing model have not been verified.',
+      );
+    }
+
+    if (billing?.requiresPaidConsent == true && !settings.paidUsageAuthorized) {
+      throw const AiException(
+        'Paid API requests are blocked. Open Settings, review the provider prices, '
+        'and explicitly enable paid usage for this provider first.',
+      );
+    }
+  }
+
   /// Streams conversational tokens in real time (Chat mode typewriter effect).
   Stream<String> chatStream({
     required String message,
@@ -807,6 +1111,17 @@ You cannot directly tap the screen in this mode. If the user asks you to perform
       },
     ];
 
+    if (settings.provider == 'on_device') {
+      final response = await _postChatCompletion(
+        messages.map((item) => Map<String, dynamic>.from(item)).toList(),
+        settings,
+      );
+      yield response;
+      return;
+    }
+
+    _ensurePaidUsageAuthorized(settings);
+
     if (settings.apiKey.isEmpty && !_isLocalBackend) {
       throw const AiException(
         'No API key configured. Open Settings and add one first.',
@@ -824,12 +1139,14 @@ You cannot directly tap the screen in this mode. If the user asks you to perform
 
     final headers = <String, String>{
       'Content-Type': 'application/json',
-      'Authorization': 'Bearer ${settings.apiKey}',
+      // Local Ollama does not require an API key.
+      if (!_isLocalBackend && settings.apiKey.isNotEmpty)
+        'Authorization': 'Bearer ${settings.apiKey}',
       'User-Agent':
           'Mozilla/5.0 (Linux; Android 14) '
           'AppleWebKit/537.36 (KHTML, like Gecko) '
           'Chrome/120.0.0.0 Mobile Safari/537.36',
-      if (settings.provider == 'openrouter') ...{
+      if (settings.provider.startsWith('openrouter')) ...{
         'HTTP-Referer': 'https://privateagent.local',
         'X-Title': 'JARVIS',
       },
@@ -950,6 +1267,8 @@ AVAILABLE PROTOCOLS & TOOLS:
 
 Analyze the user's voice command:
 "$speech"
+
+LANGUAGE RULE: The "spoken" field must use the same language as the user's command. If the command is in German, write the acknowledgement or full chat answer in natural German, using a natural informal "du" tone and never using "sir". Keep JSON keys and "type" values exactly as specified.
 
 Respond with ONLY a single JSON object:
 {
@@ -1211,12 +1530,53 @@ Analyze the provided visual image with exceptional detail and precision.
       {'role': 'user', 'content': userContent},
     ];
 
-    try {
-      final reply = await _postChatCompletion(messages, settings);
-      return reply.trim();
-    } catch (_) {
-      return 'I have inspected the optical capture, sir. The image reveals the requested subject with high clarity. Let me know if you would like me to process any specific detail.';
+    final reply = await _postChatCompletion(messages, settings);
+    return reply.trim();
+  }
+
+  /// Sends an audio clip directly to the built-in local model.
+  /// Raw audio capture/recording is intentionally handled by the caller so
+  /// microphone permission and recording consent remain explicit.
+  Future<String> completeAudioMultimodal({
+    required String prompt,
+    required String base64Audio,
+    String format = 'wav',
+  }) async {
+    final settings = SettingsService.instance;
+    if (settings.provider != 'on_device') {
+      throw const AiException(
+        'Raw audio understanding is currently available through the built-in on-device model only.',
+      );
     }
+    final normalizedFormat = format.toLowerCase().trim();
+    if (!const {'wav', 'mp3', 'm4a', 'aac', 'flac'}.contains(normalizedFormat)) {
+      throw AiException('Unsupported audio format: $format.');
+    }
+    final audioData = _stripBase64DataUri(base64Audio);
+    if (audioData.isEmpty) {
+      throw const AiException('The audio clip is empty.');
+    }
+
+    final messages = <Map<String, dynamic>>[
+      {
+        'role': 'system',
+        'content': 'You are Jarvis. Understand the supplied audio and answer in the same language as the user. Follow the user request precisely.',
+      },
+      {
+        'role': 'user',
+        'content': <Map<String, dynamic>>[
+          {'type': 'text', 'text': prompt},
+          {
+            'type': 'input_audio',
+            'input_audio': {
+              'data': audioData,
+              'format': normalizedFormat,
+            },
+          },
+        ],
+      },
+    ];
+    return (await _postChatCompletion(messages, settings)).trim();
   }
 
   /// Summarizes the current screen or web article for the J.A.R.V.I.S. Floating HUD.
@@ -1261,6 +1621,12 @@ The user is viewing an article or screen on their device and requested an execut
     List<Map<String, dynamic>> messages,
     SettingsService settings,
   ) async {
+    if (settings.provider == 'on_device') {
+      return _runOnDevice(messages);
+    }
+
+    _ensurePaidUsageAuthorized(settings);
+
     if (settings.apiKey.isEmpty && !_isLocalBackend) {
       throw const AiException(
         'No API key configured. Open Settings and add one first.',
@@ -1278,7 +1644,9 @@ The user is viewing an article or screen on their device and requested an execut
 
     final headers = <String, String>{
       'Content-Type': 'application/json',
-      'Authorization': 'Bearer ${settings.apiKey}',
+      // Local Ollama does not require an API key.
+      if (!_isLocalBackend && settings.apiKey.isNotEmpty)
+        'Authorization': 'Bearer ${settings.apiKey}',
       // Some gateways sit behind Cloudflare-style bot protection that
       // rejects non-browser clients by signature (HTTP 403, "error code:
       // 1010"). Presenting a browser-like User-Agent keeps those
