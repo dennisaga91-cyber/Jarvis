@@ -12,9 +12,35 @@ import 'settings_service.dart';
 /// Long-polls `getUpdates` in the background while enabled. Incoming text
 /// messages from authorized chats are executed as agent tasks; status
 /// updates and screenshots are sent back to the chat.
+/// Validates a Telegram message before it is allowed to control the device.
 ///
-/// Only chat IDs explicitly entered in [SettingsService.telegramAllowedChats]
-/// may control the device. Unknown chats are ignored; there is no auto-pairing.
+/// Telegram private chats use the user's ID as the chat ID. Group chats have
+/// a different chat ID and are deliberately rejected, even when accidentally
+/// added to the legacy chat allowlist.
+@visibleForTesting
+bool telegramMessageCanControlDevice({
+  required Map message,
+  required List<String> allowedChatIds,
+}) {
+  final chat = message['chat'];
+  final sender = message['from'];
+  if (chat is! Map || sender is! Map) return false;
+  if (chat['type'] != 'private') return false;
+
+  final chatIdValue = chat['id'];
+  final senderIdValue = sender['id'];
+  if (chatIdValue == null || senderIdValue == null) return false;
+
+  final chatId = chatIdValue.toString();
+  final senderId = senderIdValue.toString();
+  if (chatId != senderId) return false;
+
+  return allowedChatIds.any((allowedId) => allowedId.trim() == chatId);
+}
+
+///
+/// Only allowlisted private chats whose sender ID matches the private chat ID
+/// may control the device. Group chats and unknown senders are always ignored.
 class TelegramService extends ChangeNotifier {
   TelegramService._();
   static final TelegramService instance = TelegramService._();
@@ -105,7 +131,12 @@ class TelegramService extends ChangeNotifier {
     if (chatId == null || text is! String || text.trim().isEmpty) return;
 
     final allowed = SettingsService.instance.telegramAllowedChats;
-    if (!allowed.contains(chatId)) return;
+    if (!telegramMessageCanControlDevice(
+      message: message,
+      allowedChatIds: allowed,
+    )) {
+      return;
+    }
 
     onCommand?.call(chatId, text.trim());
   }
