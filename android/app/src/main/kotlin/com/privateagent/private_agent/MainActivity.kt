@@ -160,32 +160,35 @@ class MainActivity : FlutterActivity() {
 
     @Suppress("DEPRECATION")
     private fun getPackageInfoForUpdate(packageId: String): PackageInfo {
+        val flags = if (Build.VERSION.SDK_INT >= 28) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
         return if (Build.VERSION.SDK_INT >= 33) {
             packageManager.getPackageInfo(
                 packageId,
-                PackageManager.PackageInfoFlags.of(
-                    PackageManager.GET_SIGNING_CERTIFICATES.toLong()
-                )
+                PackageManager.PackageInfoFlags.of(flags.toLong())
             )
         } else {
-            packageManager.getPackageInfo(packageId, PackageManager.GET_SIGNING_CERTIFICATES)
+            packageManager.getPackageInfo(packageId, flags)
         }
     }
 
     @Suppress("DEPRECATION")
     private fun getPackageArchiveInfoForUpdate(apkPath: String): PackageInfo? {
+        val flags = if (Build.VERSION.SDK_INT >= 28) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
         return if (Build.VERSION.SDK_INT >= 33) {
             packageManager.getPackageArchiveInfo(
                 apkPath,
-                PackageManager.PackageInfoFlags.of(
-                    PackageManager.GET_SIGNING_CERTIFICATES.toLong()
-                )
+                PackageManager.PackageInfoFlags.of(flags.toLong())
             )
         } else {
-            packageManager.getPackageArchiveInfo(
-                apkPath,
-                PackageManager.GET_SIGNING_CERTIFICATES
-            )
+            packageManager.getPackageArchiveInfo(apkPath, flags)
         }
     }
 
