@@ -166,3 +166,11 @@ jobs:
             --verify-tag \
             --title "JARVIS $VERSION_NAME" \
             --generate-notes
+
+      - name: Remove release signing material
+        if: always()
+        shell: bash
+        run: |
+          if [[ -n "${ANDROID_RELEASE_KEYSTORE_PATH:-}" ]]; then
+            rm -f -- "$ANDROID_RELEASE_KEYSTORE_PATH"
+          fi
