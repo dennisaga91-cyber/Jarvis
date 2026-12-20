@@ -47,7 +47,7 @@ Unlike conventional voice assistants that merely return web searches or canned v
 - **Project Dual Cinematic 3D Holograms**: Render an interactive gyroscopic Arc Reactor consciousness core or a translucent 3D Iron Man hologram suit bust with dynamic audio-reactive aura colors.
 - **Sense Your Physical Environment**: Detect mid-air hand gestures using optical proximity hardware, monitor room movement using accelerometer watchdog sentries, and calculate aircraft overhead via ADS-B telemetry.
 - **Evolve and Self-Improve (Hermes Engine)**: Distill repetitive app interactions into executable macro skills and persist learned operator preferences across `SOUL.md`, `USER.md`, and `AGENT.md` context files.
-- **Configurable Local-First Mode**: Supports a local Ollama endpoint and on-device Android TTS. This mode is opt-in; the default provider is DeepSeek, and Neural Voice may use a remote Edge-TTS service. The default configuration is not fully offline.
+- **Local-First Default**: The built-in Gemma 4 LiteRT-LM provider is selected by default and runs inference on the phone after model installation. Optional cloud providers and remote Neural Voice remain separate, user-selectable features; they are not required for local chat.
 
 ---
 
