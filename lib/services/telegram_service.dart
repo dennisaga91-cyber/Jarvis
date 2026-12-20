@@ -7,14 +7,40 @@ import 'package:http/http.dart' as http;
 import '../models/task_history_entry.dart';
 import 'settings_service.dart';
 
+/// Validates a Telegram message before it is allowed to control the device.
+///
+/// Telegram private chats use the user's ID as the chat ID. Group chats and
+/// bot senders are deliberately rejected, even if a chat ID is allowlisted.
+@visibleForTesting
+bool telegramMessageCanControlDevice({
+  required Map<String, dynamic> message,
+  required List<String> allowedChatIds,
+}) {
+  final chat = message['chat'];
+  final sender = message['from'];
+  if (chat is! Map<String, dynamic> ||
+      sender is! Map<String, dynamic>) return false;
+  if (chat['type'] != 'private' || sender['is_bot'] == true) {
+    return false;
+  }
+
+  final chatIdValue = chat['id'];
+  final senderIdValue = sender['id'];
+  if (chatIdValue == null || senderIdValue == null) return false;
+
+  final chatId = chatIdValue.toString();
+  final senderId = senderIdValue.toString();
+  if (chatId != senderId) return false;
+
+  return allowedChatIds.any((allowedId) => allowedId.trim() == chatId);
+}
+
 /// Remote control through a Telegram bot.
 ///
 /// Long-polls `getUpdates` in the background while enabled. Incoming text
-/// messages from authorized chats are executed as agent tasks; status
-/// updates and screenshots are sent back to the chat.
-///
-/// Only chat IDs explicitly entered in [SettingsService.telegramAllowedChats]
-/// may control the device. Unknown chats are ignored; there is no auto-pairing.
+/// messages from authorized private chats are executed as agent tasks; status
+/// updates and screenshots are sent back to the chat. The sender must match
+/// the private chat ID and be present in the explicit allowlist.
 class TelegramService extends ChangeNotifier {
   TelegramService._();
   static final TelegramService instance = TelegramService._();
@@ -91,21 +117,26 @@ class TelegramService extends ChangeNotifier {
   }
 
   Future<void> _handleUpdate(dynamic update) async {
-    if (update is! Map) return;
+    if (update is! Map<String, dynamic>) return;
     final updateId = update['update_id'];
     if (updateId is int) {
       await SettingsService.instance.setTelegramUpdateOffset(updateId + 1);
     }
 
     final message = update['message'];
-    if (message is! Map) return;
+    if (message is! Map<String, dynamic>) return;
     final chat = message['chat'];
-    final chatId = chat is Map ? '${chat['id']}' : null;
+    final chatId = chat is Map<String, dynamic> ? '${chat['id']}' : null;
     final text = message['text'];
     if (chatId == null || text is! String || text.trim().isEmpty) return;
 
     final allowed = SettingsService.instance.telegramAllowedChats;
-    if (!allowed.contains(chatId)) return;
+    if (!telegramMessageCanControlDevice(
+      message: message,
+      allowedChatIds: allowed,
+    )) {
+      return;
+    }
 
     onCommand?.call(chatId, text.trim());
   }

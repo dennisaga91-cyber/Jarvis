@@ -45,6 +45,7 @@ void main() {
   setUp(() async {
     _secureStorageValues.clear();
     SharedPreferences.setMockInitialValues({});
+    SettingsService.instance.resetForTests();
   });
   group('TaskStep parsing', () {
     test('parses a plain JSON object', () {
@@ -118,7 +119,7 @@ void main() {
       expect(settings.apiKey, 'test-api-key');
       final preferences = await SharedPreferences.getInstance();
       expect(preferences.getString('ai_api_key'), isNull);
-      expect(_secureStorageValues['ai_api_key'], 'test-api-key');
+      expect(_secureStorageValues['ai_api_key_openrouter_free'], 'test-api-key');
 
       await settings.setConfirmRiskyActions(false);
       expect(settings.confirmRiskyActions, isTrue);
@@ -183,8 +184,12 @@ void main() {
     );
 
     // Change an unrelated setting — this used to reset the Model field
-    // back to the provider default.
-    await tester.tap(find.text('Send system prompt'));
+    // back to the provider default. The settings page is a long ListView, so
+    // explicitly scroll each target into the viewport before interacting.
+    final systemPromptToggle = find.text('Send system prompt');
+    await tester.ensureVisible(systemPromptToggle);
+    await tester.pumpAndSettle();
+    await tester.tap(systemPromptToggle);
     await tester.pumpAndSettle();
 
     final modelField = tester.widget<TextField>(
@@ -193,7 +198,10 @@ void main() {
     expect(modelField.controller!.text, 'qwen2.5:7b');
 
     // Saving persists the custom model, not the default.
-    await tester.tap(find.text('Save changes'));
+    final saveButton = find.text('Save changes');
+    await tester.ensureVisible(saveButton);
+    await tester.pumpAndSettle();
+    await tester.tap(saveButton);
     await tester.pumpAndSettle();
     expect(settings.model, 'qwen2.5:7b');
   });
@@ -228,7 +236,7 @@ void main() {
 
       expect(settings.jarvisAlwaysOn, isTrue);
       expect(settings.provider, 'on_device');
-      expect(settings.model, 'gemma-4-E4B-it');
+      expect(settings.model, 'device-auto');
       expect(settings.localFirstPrivacyMode, isTrue);
       expect(settings.jarvisVoice, 'paul');
       expect(settings.jarvisNeuralVoice, 'en-GB-RyanNeural');

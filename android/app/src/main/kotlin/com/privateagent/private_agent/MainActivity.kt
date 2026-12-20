@@ -611,7 +611,7 @@ class MainActivity : FlutterActivity() {
         override fun onResults(results: Bundle?) {
             val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
             val best = matches?.firstOrNull { containsWakeWord(it) } ?: matches?.firstOrNull() ?: ""
-            android.util.Log.i("JARVIS_VOICE", "onResults: best='$best', matches=$matches")
+            // Do not write recognized speech or candidate transcripts to Android logs.
             if (best.isNotEmpty()) {
                 mainHandler.post {
                     speechChannel?.invokeMethod(

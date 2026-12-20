@@ -62,6 +62,9 @@ class OnDeviceAiManager(context: Context) :
             val requiredFreeBytes: Long,
             val downloadSizeLabel: String,
             val description: String,
+            val licenseName: String,
+            val licenseUrl: String,
+            val modelCardUrl: String,
             val minimumRamBytes: Long,
             val supportsVision: Boolean,
             val supportsAudio: Boolean
@@ -81,6 +84,9 @@ class OnDeviceAiManager(context: Context) :
                 requiredFreeBytes = 3_250_000_000L,
                 downloadSizeLabel = "ca. 2,48 GB",
                 description = "Ausgewogen · Text, Bild und Audio",
+                licenseName = "Apache-2.0",
+                licenseUrl = "https://www.apache.org/licenses/LICENSE-2.0",
+                modelCardUrl = "https://gemma.ai/models/gemma-4/model-card/",
                 minimumRamBytes = 6L * GIB,
                 supportsVision = true,
                 supportsAudio = true
@@ -95,6 +101,9 @@ class OnDeviceAiManager(context: Context) :
                 requiredFreeBytes = 4_500_000_000L,
                 downloadSizeLabel = "ca. 3,66 GB",
                 description = "Leistungsstärkstes lokales Profil · Text, Bild und Audio",
+                licenseName = "Apache-2.0",
+                licenseUrl = "https://www.apache.org/licenses/LICENSE-2.0",
+                modelCardUrl = "https://gemma.ai/models/gemma-4/model-card/",
                 minimumRamBytes = 9L * GIB,
                 supportsVision = true,
                 supportsAudio = true
@@ -109,6 +118,9 @@ class OnDeviceAiManager(context: Context) :
                 requiredFreeBytes = 700_000_000L,
                 downloadSizeLabel = "ca. 374 MB",
                 description = "RAM-sparsam · ideal für Geräte mit 4 GB RAM · nur Text",
+                licenseName = "Apache-2.0",
+                licenseUrl = "https://www.apache.org/licenses/LICENSE-2.0",
+                modelCardUrl = "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct",
                 minimumRamBytes = 3L * GIB,
                 supportsVision = false,
                 supportsAudio = false
@@ -120,7 +132,9 @@ class OnDeviceAiManager(context: Context) :
     private val modelPreferences = appContext.getSharedPreferences(MODEL_PREFERENCES, Context.MODE_PRIVATE)
     private val totalRamBytes: Long = detectTotalRamBytes()
     private val recommendedDefaultModelId: String = when {
-        totalRamBytes <= 0L -> "gemma4_e2b"
+        // If Android cannot report physical RAM, choose the smallest model
+        // profile rather than assuming a larger model will fit.
+        totalRamBytes <= 0L -> COMPACT_MODEL_ID
         totalRamBytes < COMPACT_PROFILE_MAX_RAM_BYTES -> COMPACT_MODEL_ID
         totalRamBytes < BALANCED_PROFILE_MAX_RAM_BYTES -> "gemma4_e2b"
         else -> DEFAULT_MODEL_ID
@@ -128,9 +142,9 @@ class OnDeviceAiManager(context: Context) :
     @Volatile private var selectedModelId: String = run {
         val savedId = modelPreferences.getString(SELECTED_MODEL_KEY, null)
         val savedVariant = MODEL_VARIANTS.firstOrNull { it.id == savedId }
-        if (savedVariant != null && totalRamBytes > 0L &&
-            totalRamBytes < savedVariant.minimumRamBytes
-        ) {
+        if (savedVariant != null && (
+            totalRamBytes <= 0L || totalRamBytes < savedVariant.minimumRamBytes
+        )) {
             // Keep downloaded larger models on disk, but do not select them
             // automatically on a device with insufficient physical RAM.
             recommendedDefaultModelId
@@ -163,10 +177,10 @@ class OnDeviceAiManager(context: Context) :
     }
 
     private fun isCompatibleWithDevice(variant: ModelVariant): Boolean =
-        totalRamBytes <= 0L || totalRamBytes >= variant.minimumRamBytes
+        totalRamBytes > 0L && totalRamBytes >= variant.minimumRamBytes
 
     private fun deviceProfileName(): String = when {
-        totalRamBytes <= 0L -> "RAM-Profil nicht ermittelbar · sichere E2B-Auswahl"
+        totalRamBytes <= 0L -> "RAM unbekannt · kleinstes Profil angezeigt, Modellfreigabe gesperrt"
         totalRamBytes < COMPACT_PROFILE_MAX_RAM_BYTES -> "RAM-sparend · 4–6 GB"
         totalRamBytes < BALANCED_PROFILE_MAX_RAM_BYTES -> "Ausgewogen · 6–9 GB"
         else -> "Leistungsstark · 9 GB+"
@@ -179,6 +193,7 @@ class OnDeviceAiManager(context: Context) :
     @Volatile private var engineModelId: String? = null
     @Volatile private var activeBackend = "not loaded"
     @Volatile private var lastError: String? = null
+    @Volatile private var verifiedModelFingerprint: String? = null
     @Volatile private var eventSink: EventChannel.EventSink? = null
 
     private val selectedVariant: ModelVariant
@@ -231,6 +246,13 @@ class OnDeviceAiManager(context: Context) :
                 "name" to item.name,
                 "description" to item.description,
                 "downloadSizeLabel" to item.downloadSizeLabel,
+                "licenseName" to item.licenseName,
+                "licenseUrl" to item.licenseUrl,
+                "modelCardUrl" to item.modelCardUrl,
+                "integrityVerified" to (
+                    file.isFile &&
+                        verifiedModelFingerprint == modelFingerprint(file)
+                    ),
                 "installed" to (file.isFile && file.length() >= item.minimumBytes),
                 "sizeBytes" to if (file.isFile) file.length() else 0L,
                 "requiredFreeBytes" to item.requiredFreeBytes,
@@ -253,6 +275,10 @@ class OnDeviceAiManager(context: Context) :
             "modelName" to variant.name,
             "modelFileName" to variant.fileName,
             "modelInstalled" to (currentModelFile.isFile && currentModelFile.length() >= variant.minimumBytes),
+            "modelIntegrityVerified" to (
+                currentModelFile.isFile &&
+                    verifiedModelFingerprint == modelFingerprint(currentModelFile)
+                ),
             "modelSizeBytes" to if (currentModelFile.isFile) currentModelFile.length() else 0L,
             "minimumModelBytes" to variant.minimumBytes,
             "downloadSizeLabel" to variant.downloadSizeLabel,
@@ -322,8 +348,15 @@ class OnDeviceAiManager(context: Context) :
             try {
                 modelDirectory.mkdirs()
                 if (targetModelFile.isFile && targetModelFile.length() >= variant.minimumBytes) {
-                    postSuccess(result, statusSnapshot())
-                    return@execute
+                    emitProgress("verifying", targetModelFile.length(), targetModelFile.length())
+                    if (verifyModelIntegrity(variant, targetModelFile)) {
+                        lastError = null
+                        postSuccess(result, statusSnapshot())
+                        return@execute
+                    }
+                    if (!targetModelFile.delete()) {
+                        throw IllegalStateException("The installed model failed its integrity check and could not be removed.")
+                    }
                 }
 
                 val freeBytes = StatFs(appContext.filesDir.absolutePath).availableBytes
@@ -352,86 +385,139 @@ class OnDeviceAiManager(context: Context) :
     }
 
     private fun downloadModelFile(variant: ModelVariant, finalFile: File, partialFile: File) {
-        var offset = if (partialFile.isFile) partialFile.length() else 0L
-        val connection = (URL(variant.url).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = true
-            connectTimeout = 30_000
-            readTimeout = 90_000
-            setRequestProperty("User-Agent", "PrivateAgent-Android")
-            if (offset > 0L) setRequestProperty("Range", "bytes=$offset-")
-        }
-
-        try {
-            val responseCode = connection.responseCode
-            val append = offset > 0L && responseCode == HttpURLConnection.HTTP_PARTIAL
-            if (responseCode != HttpURLConnection.HTTP_OK && !append) {
-                throw IllegalStateException("Model server returned HTTP $responseCode.")
+        var restartedFromZero = false
+        while (true) {
+            val offset = if (partialFile.isFile) partialFile.length() else 0L
+            val connection = (URL(variant.url).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = 30_000
+                readTimeout = 90_000
+                setRequestProperty("User-Agent", "PrivateAgent-Android")
+                if (offset > 0L) setRequestProperty("Range", "bytes=$offset-")
             }
 
-            if (!append) {
-                offset = 0L
-                if (partialFile.exists() && !partialFile.delete()) {
+            try {
+                val responseCode = connection.responseCode
+                val contentRange = connection.getHeaderField("Content-Range")
+                val rangeStart = contentRange
+                    ?.let { Regex("^bytes (\\d+)-(\\d+)/(\\d+|\\*)$").matchEntire(it) }
+                    ?.groupValues?.getOrNull(1)
+                    ?.toLongOrNull()
+
+                // A stale/complete partial can make a server answer 416. A
+                // malformed or mismatched 206 range is equally unsafe to append.
+                val invalidResume = offset > 0L && (
+                    responseCode == 416 ||
+                        (responseCode == HttpURLConnection.HTTP_PARTIAL && rangeStart != offset)
+                    )
+                if (invalidResume) {
+                    if (restartedFromZero) {
+                        throw IllegalStateException(
+                            "The model server returned an invalid range twice; download was stopped safely."
+                        )
+                    }
+                    if (partialFile.exists() && !partialFile.delete()) {
+                        throw IllegalStateException("Could not reset the incomplete model download.")
+                    }
+                    restartedFromZero = true
+                    continue
+                }
+
+                val append = offset > 0L && responseCode == HttpURLConnection.HTTP_PARTIAL
+                if (responseCode != HttpURLConnection.HTTP_OK && !append) {
+                    throw IllegalStateException("Model server returned HTTP $responseCode.")
+                }
+
+                val effectiveOffset = if (append) offset else 0L
+                if (!append && partialFile.exists() && !partialFile.delete()) {
                     throw IllegalStateException("Could not reset the incomplete model download.")
                 }
-            }
 
-            val responseLength = connection.contentLengthLong
-            val contentRange = connection.getHeaderField("Content-Range")
-            val totalBytes = if (contentRange != null) {
-                Regex("/(\\d+)$").find(contentRange)?.groupValues?.getOrNull(1)?.toLongOrNull()
-                    ?: (if (responseLength > 0) offset + responseLength else -1L)
-            } else if (responseLength > 0L) {
-                offset + responseLength
-            } else {
-                -1L
-            }
-
-            connection.inputStream.use { input ->
-                FileOutputStream(partialFile, append).use { output ->
-                    val buffer = ByteArray(1024 * 1024)
-                    var downloaded = offset
-                    var lastReport = 0L
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                        downloaded += count
-                        val now = System.currentTimeMillis()
-                        if (now - lastReport >= 300L) {
-                            emitProgress("downloading", downloaded, totalBytes)
-                            lastReport = now
-                        }
-                    }
-                    output.fd.sync()
-                    emitProgress("verifying", downloaded, totalBytes)
+                val responseLength = connection.contentLengthLong
+                val totalBytes = if (contentRange != null) {
+                    Regex("/(\\d+)$").find(contentRange)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                        ?: (if (responseLength > 0L) effectiveOffset + responseLength else -1L)
+                } else if (responseLength > 0L) {
+                    effectiveOffset + responseLength
+                } else {
+                    -1L
                 }
-            }
 
-            val completedBytes = partialFile.length()
-            if (completedBytes < variant.minimumBytes) {
-                throw IllegalStateException(
-                    "The model download is incomplete ($completedBytes bytes). " +
-                        "Retry the download; the partial file will be resumed when supported."
-                )
-            }
+                connection.inputStream.use { input ->
+                    FileOutputStream(partialFile, append).use { output ->
+                        val buffer = ByteArray(1024 * 1024)
+                        var downloaded = effectiveOffset
+                        var lastReport = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            downloaded += count
+                            val now = System.currentTimeMillis()
+                            if (now - lastReport >= 300L) {
+                                emitProgress("downloading", downloaded, totalBytes)
+                                lastReport = now
+                            }
+                        }
+                        output.fd.sync()
+                        emitProgress("verifying", downloaded, totalBytes)
+                    }
+                }
 
-            val actualHash = sha256(partialFile)
-            if (!actualHash.equals(variant.sha256, ignoreCase = true)) {
-                partialFile.delete()
-                throw IllegalStateException(
-                    "Model integrity check failed (SHA-256 mismatch). The incomplete file was removed."
-                )
-            }
+                val completedBytes = partialFile.length()
+                if (completedBytes < variant.minimumBytes) {
+                    throw IllegalStateException(
+                        "The model download is incomplete ($completedBytes bytes). " +
+                            "Retry the download; the partial file will be resumed when supported."
+                    )
+                }
 
-            if (finalFile.exists() && !finalFile.delete()) {
-                throw IllegalStateException("Could not replace the previous model file.")
+                val actualHash = sha256(partialFile)
+                if (!actualHash.equals(variant.sha256, ignoreCase = true)) {
+                    partialFile.delete()
+                    throw IllegalStateException(
+                        "Model integrity check failed (SHA-256 mismatch). The incomplete file was removed."
+                    )
+                }
+
+                if (finalFile.exists() && !finalFile.delete()) {
+                    throw IllegalStateException("Could not replace the previous model file.")
+                }
+                if (!partialFile.renameTo(finalFile)) {
+                    throw IllegalStateException("Could not finalize the verified model file.")
+                }
+                rememberVerifiedModel(finalFile)
+                return
+            } finally {
+                connection.disconnect()
             }
-            if (!partialFile.renameTo(finalFile)) {
-                throw IllegalStateException("Could not finalize the verified model file.")
-            }
-        } finally {
-            connection.disconnect()
         }
+    }
+
+
+    /**
+     * Avoids hashing a multi-gigabyte model before every prompt. A file is
+     * verified once per process for its exact path, byte length and mtime.
+     * Downloads are verified before being renamed into place.
+     */
+    private fun modelFingerprint(file: File): String =
+        "${file.absolutePath}:${file.length()}:${file.lastModified()}"
+
+    private fun rememberVerifiedModel(file: File) {
+        verifiedModelFingerprint = modelFingerprint(file)
+    }
+
+    private fun verifyModelIntegrity(variant: ModelVariant, file: File): Boolean {
+        if (!file.isFile || file.length() < variant.minimumBytes) return false
+        val fingerprint = modelFingerprint(file)
+        if (verifiedModelFingerprint == fingerprint) return true
+        val valid = sha256(file).equals(variant.sha256, ignoreCase = true)
+        if (valid) {
+            verifiedModelFingerprint = fingerprint
+        } else {
+            verifiedModelFingerprint = null
+        }
+        return valid
     }
 
     private fun sha256(file: File): String {
@@ -450,15 +536,14 @@ class OnDeviceAiManager(context: Context) :
     private fun generate(call: MethodCall, result: MethodChannel.Result) {
         val arguments = call.arguments as? Map<*, *>
         val userMessage = arguments?.get("message")?.toString()?.trim().orEmpty()
-        if (userMessage.isEmpty()) {
-            result.error("EMPTY_PROMPT", "The message is empty.", null)
-            return
-        }
-
         val systemPrompt = arguments?.get("systemPrompt")?.toString().orEmpty()
         val rawHistory = arguments?.get("history") as? List<*> ?: emptyList<Any>()
         val imageBase64 = arguments?.get("imageBase64")?.toString()?.trim().orEmpty()
         val audioBase64 = arguments?.get("audioBase64")?.toString()?.trim().orEmpty()
+        if (userMessage.isEmpty() && imageBase64.isEmpty() && audioBase64.isEmpty()) {
+            result.error("EMPTY_PROMPT", "The message and attached media are empty.", null)
+            return
+        }
 
         inferenceExecutor.execute {
             try {
@@ -468,6 +553,13 @@ class OnDeviceAiManager(context: Context) :
                     throw IllegalStateException(
                         "The local ${variant.name} model is not installed yet. Open Settings → AI Intelligence Engine " +
                             "and download the selected on-device model first."
+                    )
+                }
+                if (!verifyModelIntegrity(variant, currentModelFile)) {
+                    closeEngine()
+                    currentModelFile.delete()
+                    throw IllegalStateException(
+                        "The installed ${variant.name} model failed its SHA-256 integrity check and was removed. Download it again from Settings."
                     )
                 }
 
@@ -649,6 +741,7 @@ class OnDeviceAiManager(context: Context) :
                     throw IllegalStateException("Could not delete the installed model.")
                 }
                 if (partial.exists()) partial.delete()
+                verifiedModelFingerprint = null
                 mainHandler.post { result.success(statusSnapshot()) }
             } catch (error: Exception) {
                 mainHandler.post {

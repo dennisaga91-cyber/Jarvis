@@ -406,15 +406,14 @@ class TaskExecutor extends ChangeNotifier {
         return TaskStatus.failed;
       }
 
-      debugPrint('[TaskExecutor] Model raw output step $step: "$raw"');
-
+      // Model output may contain private screen content or user data. Never
+      // write the raw response or a text preview to debug/app logs.
       final decision = TaskStep.tryParse(raw);
       if (decision == null) {
         parseFailures++;
-        final preview = raw.trim().length > 80 ? '${raw.trim().substring(0, 80)}…' : raw.trim();
         _log(
           ChatMessage.error(
-            'Could not parse AI output as an action JSON (attempt $parseFailures): "$preview"',
+            'Could not parse AI output as an action JSON (attempt $parseFailures).',
           ),
         );
         if (parseFailures >= 3) {

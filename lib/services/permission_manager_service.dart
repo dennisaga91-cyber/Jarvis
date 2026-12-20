@@ -174,12 +174,15 @@ class PermissionManagerService extends ChangeNotifier {
     }
   }
 
-  /// Requests all standard runtime dialog permissions in one batch.
+  /// Requests only baseline permissions in one batch.
+  ///
+  /// SMS and contacts expose sensitive personal data, so they are deliberately
+  /// requested only when the user enables or invokes the related feature via
+  /// [requestPermission]. This avoids bundling unrelated sensitive access into
+  /// the initial core-permission flow.
   Future<void> requestAllCorePermissions() async {
     await [
       Permission.microphone,
-      Permission.sms,
-      Permission.contacts,
       Permission.notification,
     ].request();
     await refresh();

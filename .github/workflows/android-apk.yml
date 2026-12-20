@@ -66,6 +66,7 @@ jobs:
           flutter --version
           dart --version
           java -version
+          bash -n tool/install_copilot_linux.sh
 
       - name: Prepare local.properties and missing Gradle wrapper
         run: bash tool/prepare_github_actions_android_build.sh
@@ -88,11 +89,11 @@ jobs:
 
       - name: Build universal Android APK
         id: apk
-        if: ${{ always() && steps.pubget.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.pubget.outcome == 'success' }}
         run: flutter build apk --release --no-pub
 
       - name: Upload APK artifact
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7.0.2
         with:
           name: Jarvis-Android-APK-${{ github.run_number }}
@@ -101,10 +102,10 @@ jobs:
           retention-days: 14
 
       - name: Enforce quality gate
-        if: always()
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           [[ "${{ steps.pubget.outcome }}" == "success" ]]
-          [[ "${{ steps.analyze.conclusion }}" == "success" ]]
-          [[ "${{ steps.tests.conclusion }}" == "success" ]]
+          [[ "${{ steps.analyze.outcome }}" == "success" ]]
+          [[ "${{ steps.tests.outcome }}" == "success" ]]
           [[ "${{ steps.apk.outcome }}" == "success" ]]

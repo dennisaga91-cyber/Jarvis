@@ -60,6 +60,16 @@ class SettingsService extends ChangeNotifier {
   bool get secureStorageReady => _prefs != null && _secureStorageReady;
   String? get secureStorageError => _secureStorageError;
 
+  /// Clears singleton caches between tests after SharedPreferences mock setup.
+  /// This is not used by the production application lifecycle.
+  @visibleForTesting
+  void resetForTests() {
+    _prefs = null;
+    _secureSecrets.clear();
+    _secureStorageReady = true;
+    _secureStorageError = null;
+  }
+
   Future<void> init() async {
     _prefs ??= await SharedPreferences.getInstance();
 

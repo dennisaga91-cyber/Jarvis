@@ -1059,6 +1059,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             700_000_000;
     final supportsVision = selectedModel['supportsVision'] == true;
     final supportsAudio = selectedModel['supportsAudio'] == true;
+    final modelLicenseName =
+        selectedModel['licenseName']?.toString() ?? 'Lizenz nicht hinterlegt';
+    final modelCardUrl = selectedModel['modelCardUrl']?.toString() ?? '';
+    final modelIntegrityVerified = selectedModel['integrityVerified'] == true;
     return GlassCard(
       borderRadius: 22,
       padding: const EdgeInsets.all(18),
@@ -1148,6 +1152,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'No API key or Ollama app is required.',
             style: const TextStyle(fontSize: 11.5, color: Colors.amber),
           ),
+          const SizedBox(height: 8),
+          Text(
+            'Basis-Modelllizenz: $modelLicenseName. '
+            '${modelIntegrityVerified ? "SHA-256 in dieser Sitzung geprüft." : "SHA-256-Prüfung erfolgt vor der ersten lokalen Inferenz."}',
+            style: TextStyle(
+              fontSize: 11.5,
+              color: modelIntegrityVerified
+                  ? Colors.greenAccent
+                  : Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (modelCardUrl.isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => launchUrl(
+                  Uri.parse(modelCardUrl),
+                  mode: LaunchMode.externalApplication,
+                ),
+                icon: const Icon(Icons.open_in_new, size: 15),
+                label: const Text('Offizielle Modellkarte und Lizenz'),
+              ),
+            ),
           if (!supportsVision || !supportsAudio)
             const Padding(
               padding: EdgeInsets.only(top: 8),

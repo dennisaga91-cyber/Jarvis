@@ -185,6 +185,7 @@ void main() {
     _mockOnDeviceVision = true;
     _mockOnDeviceAudio = true;
     SharedPreferences.setMockInitialValues({});
+    SettingsService.instance.resetForTests();
   });
 
   group('Feature 1: Conversational Memory & Learning', () {
@@ -1241,6 +1242,7 @@ void main() {
 
     test('Requires free-tier acknowledgement and blocks unpriced custom endpoints', () async {
       final settings = SettingsService.instance;
+      await settings.init();
       await settings.setProvider('gemini_free');
       expect(settings.freeTierConfirmed, isFalse);
 
@@ -1397,12 +1399,60 @@ void main() {
       );
 
       expect(result, 'Local multimodal response');
-      expect(_onDeviceAiCalls, hasLength(1));
+      final generateCalls = _onDeviceAiCalls
+          .where((call) => call.method == 'generate')
+          .toList();
+      expect(generateCalls, hasLength(1));
       final arguments = Map<String, dynamic>.from(
-        _onDeviceAiCalls.single.arguments as Map,
+        generateCalls.single.arguments as Map,
       );
       expect(arguments['message'], 'Describe the object in this photo.');
       expect(arguments['imageBase64'], 'aGVsbG8=');
+    });
+
+    test('Routes image-only local input without requiring a text prompt', () async {
+      final settings = SettingsService.instance;
+      await settings.init();
+      await settings.setProvider('on_device');
+
+      final result = await AiService.instance.completeMultimodal(
+        prompt: '',
+        base64Image: 'data:image/jpeg;base64,aGVsbG8=',
+      );
+
+      expect(result, 'Local multimodal response');
+      final generateCalls = _onDeviceAiCalls
+          .where((call) => call.method == 'generate')
+          .toList();
+      expect(generateCalls, hasLength(1));
+      final arguments = Map<String, dynamic>.from(
+        generateCalls.single.arguments as Map,
+      );
+      expect(arguments['message'], isEmpty);
+      expect(arguments['imageBase64'], 'aGVsbG8=');
+    });
+
+    test('Routes audio-only local input without requiring a text prompt', () async {
+      final settings = SettingsService.instance;
+      await settings.init();
+      await settings.setProvider('on_device');
+
+      final result = await AiService.instance.completeAudioMultimodal(
+        prompt: '',
+        base64Audio: 'data:audio/wav;base64,YXVkaW8=',
+        format: 'wav',
+      );
+
+      expect(result, 'Local multimodal response');
+      final generateCalls = _onDeviceAiCalls
+          .where((call) => call.method == 'generate')
+          .toList();
+      expect(generateCalls, hasLength(1));
+      final arguments = Map<String, dynamic>.from(
+        generateCalls.single.arguments as Map,
+      );
+      expect(arguments['message'], isEmpty);
+      expect(arguments['audioBase64'], 'YXVkaW8=');
     });
 
     test('Routes an audio clip through the local model without a cloud provider', () async {
@@ -1417,9 +1467,12 @@ void main() {
       );
 
       expect(result, 'Local multimodal response');
-      expect(_onDeviceAiCalls, hasLength(1));
+      final generateCalls = _onDeviceAiCalls
+          .where((call) => call.method == 'generate')
+          .toList();
+      expect(generateCalls, hasLength(1));
       final arguments = Map<String, dynamic>.from(
-        _onDeviceAiCalls.single.arguments as Map,
+        generateCalls.single.arguments as Map,
       );
       expect(arguments['message'], 'Transcribe the spoken words.');
       expect(arguments['audioBase64'], 'YXVkaW8=');
