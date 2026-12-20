@@ -1,0 +1,64 @@
+name: JARVIS Update Manager validation
+
+on:
+  pull_request:
+    branches:
+      - feature/modular-local-ai-runtimes
+    paths:
+      - "android/app/**"
+      - "lib/services/app_update_service.dart"
+      - "lib/widgets/app_update_card.dart"
+      - "lib/screens/settings/settings_screen.dart"
+      - "test/app_update_service_test.dart"
+      - "tool/create_release_keystore.sh"
+      - "docs/ANDROID_RELEASE_AND_UPDATER_DE.md"
+      - ".github/workflows/jarvis-stable-release.yml"
+      - ".github/workflows/jarvis-update-manager-validation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jarvis-update-manager-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Analyze, test and build updater preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out pull request merge commit
+        uses: actions/checkout@v7
+
+      - name: Install JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install stable Flutter
+        uses: subosito/flutter-action@v2.23.0
+        with:
+          channel: stable
+          cache: true
+
+      - name: Resolve locked dependencies
+        run: flutter pub get
+
+      - name: Run Flutter static analysis
+        run: flutter analyze --no-pub --no-fatal-infos
+
+      - name: Run automated tests
+        run: flutter test --no-pub
+
+      - name: Build preview APK (no production secrets)
+        run: flutter build apk --release --flavor preview --no-pub
+
+      - name: Upload preview APK
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: Jarvis-Updater-Preview-PR-${{ github.event.pull_request.number }}
+          path: build/app/outputs/flutter-apk/app-preview-release.apk
+          if-no-files-found: error
+          retention-days: 7
