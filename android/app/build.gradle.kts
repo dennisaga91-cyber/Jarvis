@@ -35,12 +35,16 @@ android {
 
     signingConfigs {
         create("stableRelease") {
-            val storeFileName = jarvisSigningProperties.getProperty("storeFile")
+            val storeFileName = System.getenv("JARVIS_RELEASE_STORE_FILE")
+                ?: jarvisSigningProperties.getProperty("storeFile")
             if (!storeFileName.isNullOrBlank()) {
                 storeFile = rootProject.file(storeFileName)
-                storePassword = jarvisSigningProperties.getProperty("storePassword")
-                keyAlias = jarvisSigningProperties.getProperty("keyAlias")
-                keyPassword = jarvisSigningProperties.getProperty("keyPassword")
+                storePassword = System.getenv("JARVIS_RELEASE_STORE_PASSWORD")
+                    ?: jarvisSigningProperties.getProperty("storePassword")
+                keyAlias = System.getenv("JARVIS_RELEASE_KEY_ALIAS")
+                    ?: jarvisSigningProperties.getProperty("keyAlias")
+                keyPassword = System.getenv("JARVIS_RELEASE_KEY_PASSWORD")
+                    ?: jarvisSigningProperties.getProperty("keyPassword")
             }
         }
     }
