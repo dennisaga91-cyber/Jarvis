@@ -62,6 +62,9 @@ class OnDeviceAiManager(context: Context) :
             val requiredFreeBytes: Long,
             val downloadSizeLabel: String,
             val description: String,
+            val licenseName: String,
+            val licenseUrl: String,
+            val modelCardUrl: String,
             val minimumRamBytes: Long,
             val supportsVision: Boolean,
             val supportsAudio: Boolean
@@ -81,6 +84,9 @@ class OnDeviceAiManager(context: Context) :
                 requiredFreeBytes = 3_250_000_000L,
                 downloadSizeLabel = "ca. 2,48 GB",
                 description = "Ausgewogen · Text, Bild und Audio",
+                licenseName = "Apache-2.0",
+                licenseUrl = "https://www.apache.org/licenses/LICENSE-2.0",
+                modelCardUrl = "https://gemma.ai/models/gemma-4/model-card/",
                 minimumRamBytes = 6L * GIB,
                 supportsVision = true,
                 supportsAudio = true
@@ -95,6 +101,9 @@ class OnDeviceAiManager(context: Context) :
                 requiredFreeBytes = 4_500_000_000L,
                 downloadSizeLabel = "ca. 3,66 GB",
                 description = "Leistungsstärkstes lokales Profil · Text, Bild und Audio",
+                licenseName = "Apache-2.0",
+                licenseUrl = "https://www.apache.org/licenses/LICENSE-2.0",
+                modelCardUrl = "https://gemma.ai/models/gemma-4/model-card/",
                 minimumRamBytes = 9L * GIB,
                 supportsVision = true,
                 supportsAudio = true
@@ -109,6 +118,9 @@ class OnDeviceAiManager(context: Context) :
                 requiredFreeBytes = 700_000_000L,
                 downloadSizeLabel = "ca. 374 MB",
                 description = "RAM-sparsam · ideal für Geräte mit 4 GB RAM · nur Text",
+                licenseName = "Apache-2.0",
+                licenseUrl = "https://www.apache.org/licenses/LICENSE-2.0",
+                modelCardUrl = "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct",
                 minimumRamBytes = 3L * GIB,
                 supportsVision = false,
                 supportsAudio = false
@@ -234,6 +246,13 @@ class OnDeviceAiManager(context: Context) :
                 "name" to item.name,
                 "description" to item.description,
                 "downloadSizeLabel" to item.downloadSizeLabel,
+                "licenseName" to item.licenseName,
+                "licenseUrl" to item.licenseUrl,
+                "modelCardUrl" to item.modelCardUrl,
+                "integrityVerified" to (
+                    file.isFile &&
+                        verifiedModelFingerprint == modelFingerprint(file)
+                    ),
                 "installed" to (file.isFile && file.length() >= item.minimumBytes),
                 "sizeBytes" to if (file.isFile) file.length() else 0L,
                 "requiredFreeBytes" to item.requiredFreeBytes,
@@ -256,6 +275,10 @@ class OnDeviceAiManager(context: Context) :
             "modelName" to variant.name,
             "modelFileName" to variant.fileName,
             "modelInstalled" to (currentModelFile.isFile && currentModelFile.length() >= variant.minimumBytes),
+            "modelIntegrityVerified" to (
+                currentModelFile.isFile &&
+                    verifiedModelFingerprint == modelFingerprint(currentModelFile)
+                ),
             "modelSizeBytes" to if (currentModelFile.isFile) currentModelFile.length() else 0L,
             "minimumModelBytes" to variant.minimumBytes,
             "downloadSizeLabel" to variant.downloadSizeLabel,
