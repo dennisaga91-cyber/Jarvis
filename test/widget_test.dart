@@ -184,8 +184,12 @@ void main() {
     );
 
     // Change an unrelated setting — this used to reset the Model field
-    // back to the provider default.
-    await tester.tap(find.text('Send system prompt'));
+    // back to the provider default. The settings page is a long ListView, so
+    // explicitly scroll each target into the viewport before interacting.
+    final systemPromptToggle = find.text('Send system prompt');
+    await tester.ensureVisible(systemPromptToggle);
+    await tester.pumpAndSettle();
+    await tester.tap(systemPromptToggle);
     await tester.pumpAndSettle();
 
     final modelField = tester.widget<TextField>(
@@ -194,7 +198,10 @@ void main() {
     expect(modelField.controller!.text, 'qwen2.5:7b');
 
     // Saving persists the custom model, not the default.
-    await tester.tap(find.text('Save changes'));
+    final saveButton = find.text('Save changes');
+    await tester.ensureVisible(saveButton);
+    await tester.pumpAndSettle();
+    await tester.tap(saveButton);
     await tester.pumpAndSettle();
     expect(settings.model, 'qwen2.5:7b');
   });
