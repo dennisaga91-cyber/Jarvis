@@ -24,26 +24,48 @@ Danach im JARVIS-Repository:
 bash tool/create_release_keystore.sh
 ```
 
-Das Skript legt den Keystore unter `~/.jarvis-signing/jarvis-release.jks` an. Es überschreibt keinen bereits vorhandenen Keystore. Wähle ein starkes Passwort und bewahre die Datei zusätzlich in einer verschlüsselten Offline-Sicherung auf. Ohne exakt denselben privaten Schlüssel können spätere APK-Versionen nicht als Update über die bestehende Installation installiert werden.
+Das Skript legt den Keystore unter `~/.jarvis-signing/jarvis-release.jks` an. Es überschreibt keinen bereits vorhandenen Keystore und gibt weder Base64-Inhalt noch Passwörter aus. Wähle starke, getrennte Passwörter. Ohne exakt denselben privaten Schlüssel können spätere APK-Versionen nicht als Update über die bestehende Installation installiert werden.
 
 **Den Keystore niemals committen, in ein öffentliches ZIP legen oder im Chat teilen.**
 
-## 3. GitHub-Repository-Secrets anlegen
+### Offline-Sicherung und Wiederherstellung
 
-Öffne im Repository `dennisaga91-cyber/Jarvis`:
+Lege nach der Erzeugung eine verschlüsselte Offline-Sicherung des Keystores an, getrennt von den Passwörtern. Bewahre mindestens eine zweite Sicherung an einem separaten sicheren Ort auf. Gib den Keystore-Inhalt nicht mit `cat`, `base64` oder ähnlichen Befehlen auf dem Terminal aus.
 
-**Settings → Secrets and variables → Actions → New repository secret**
+Zur Wiederherstellung kopiere die Offline-Sicherung zurück, ohne eine vorhandene Datei zu überschreiben:
 
-Erstelle vier Repository-Secrets:
+```bash
+install -d -m 700 "$HOME/.jarvis-signing"
+test ! -e "$HOME/.jarvis-signing/jarvis-release.jks"
+install -m 600 <OFFLINE-SICHERUNG> "$HOME/.jarvis-signing/jarvis-release.jks"
+keytool -list -keystore "$HOME/.jarvis-signing/jarvis-release.jks" -alias jarvis-release
+```
 
-| Secret | Wert |
+`keytool` fragt das Passwort verdeckt ab. Vergleiche den ausgegebenen öffentlichen Zertifikatsfingerabdruck mit dem dokumentierten Release-Fingerabdruck. Bei fehlgeschlagener Prüfung die wiederhergestellte Datei nicht für einen Release verwenden.
+
+## 3. Geschützte GitHub-Actions-Umgebung
+
+Richte im Repository unter **Settings → Environments** die Umgebung `jarvis-stable-release` ein. Aktiviere erforderliche Freigaben und beschränke die erlaubten Tags/Branches auf den geprüften Stable-Release-Prozess. Die Umgebung ist noch manuell einzurichten; dieses Repository enthält keine erzeugten Secrets.
+
+Lege die folgenden **Environment-Secrets** in genau dieser Umgebung an:
+
+| Secret | Quelle |
 |---|---|
-| `ANDROID_RELEASE_KEYSTORE_BASE64` | Vollständiger Base64-Text, den das Skript zuletzt ausgibt |
-| `ANDROID_RELEASE_STORE_PASSWORD` | Keystore-Passwort |
+| `ANDROID_RELEASE_KEYSTORE_BASE64` | Keystore als Base64-Datenstrom, direkt an `gh secret set` übergeben |
+| `ANDROID_RELEASE_STORE_PASSWORD` | verdeckt eingegebenes Keystore-Passwort |
 | `ANDROID_RELEASE_KEY_ALIAS` | `jarvis-release` |
-| `ANDROID_RELEASE_KEY_PASSWORD` | Key-Passwort |
+| `ANDROID_RELEASE_KEY_PASSWORD` | verdeckt eingegebenes Key-Passwort |
 
-Die Passwörter werden nicht in Dateien oder GitHub-Workflow-Text geschrieben. Der Workflow dekodiert den Base64-Keystore nur auf dem temporären GitHub-Runner und entfernt ihn mit dem Runner.
+Verwende für den Keystore-Transfer eine bereits angemeldete, vertrauenswürdige GitHub-CLI-Sitzung. Der folgende Datenstrom zeigt den Keystore nicht im Terminal an:
+
+```bash
+base64 "$HOME/.jarvis-signing/jarvis-release.jks" |
+  gh secret set ANDROID_RELEASE_KEYSTORE_BASE64 \
+    --env jarvis-stable-release \
+    --repo dennisaga91-cyber/Jarvis
+```
+
+Lege die Passwort-Secrets jeweils mit der verdeckten Eingabeaufforderung von `gh secret set` an; verwende kein `--body`, keine Shell-Argumente mit Passwortwerten und keine Ausgabeumleitung in Klartextdateien. Falls keine bereits autorisierte CLI-Sitzung besteht, halte an und verwende später einen vom Besitzer freigegebenen sicheren Transferweg. Der Workflow injiziert Secrets nur in die Schritte, die sie benötigen, und der Release-Job wartet auf die Freigabe der geschützten Umgebung.
 
 ## 4. Ein Stable-Release veröffentlichen
 

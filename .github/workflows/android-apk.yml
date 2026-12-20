@@ -68,12 +68,38 @@ jobs:
           java -version
           bash -n tool/install_copilot_linux.sh
 
+      - name: Run Termux Widget Hub checks
+        run: bash termux-widget-hub/tests/syntax-check.sh
+
       - name: Prepare local.properties and missing Gradle wrapper
         run: bash tool/prepare_github_actions_android_build.sh
 
       - name: Resolve locked dependencies
         id: pubget
         run: flutter pub get
+
+      - name: Format changed Dart files
+        id: dart-format
+        shell: bash
+        run: |
+          set -euo pipefail
+          dart format lib/services/app_update_service.dart test/app_update_service_test.dart
+          if ! git diff --quiet -- lib/services/app_update_service.dart test/app_update_service_test.dart; then
+            git diff --binary -- lib/services/app_update_service.dart test/app_update_service_test.dart \
+              > "$RUNNER_TEMP/dart-format.patch"
+            echo "::error::Dart formatting changes are required; download the dart-format-patch artifact."
+            exit 1
+          fi
+          : > "$RUNNER_TEMP/dart-format.patch"
+
+      - name: Upload Dart formatting patch
+        if: ${{ always() && steps.dart-format.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: dart-format-patch-${{ github.run_number }}
+          path: ${{ runner.temp }}/dart-format.patch
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Run Flutter static analysis
         id: analyze
@@ -89,16 +115,123 @@ jobs:
 
       - name: Build universal Android APK
         id: apk
-        if: ${{ !cancelled() && steps.pubget.outcome == 'success' }}
+        if: >-
+          ${{ !cancelled() && steps.pubget.outcome == 'success' &&
+          steps.dart-format.outcome == 'success' }}
         run: flutter build apk --release --flavor preview --no-pub
 
-      - name: Upload APK artifact
-        if: ${{ !cancelled() }}
+      - name: Package verified preview APK delivery
+        id: package-preview
+        if: >-
+          ${{ !cancelled() && steps.analyze.outcome == 'success' &&
+          steps.tests.outcome == 'success' && steps.apk.outcome == 'success' }}
+        shell: bash
+        env:
+          BUILD_COMMIT: ${{ github.sha }}
+          BUILD_RUN_ID: ${{ github.run_id }}
+          BUILD_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          source_apk="build/app/outputs/flutter-apk/app-preview-release.apk"
+          test -s "$source_apk"
+          version="$(sed -n 's/^version: *//p' pubspec.yaml | head -n 1)"
+          version_name="${version%%+*}"
+          version_code="${version##*+}"
+          [[ "$version_code" =~ ^[0-9]+$ ]] || {
+            echo "::error::pubspec.yaml does not contain a numeric Android build number."
+            exit 1
+          }
+          apksigner="$(find "$ANDROID_HOME/build-tools" -type f \
+            -name apksigner -print | sort -V | tail -n 1)"
+          test -x "$apksigner" || {
+            echo "::error::Android apksigner was not found."
+            exit 1
+          }
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f \
+            -name aapt -print | sort -V | tail -n 1)"
+          test -x "$aapt" || {
+            echo "::error::Android aapt was not found."
+            exit 1
+          }
+          package_line="$("$aapt" dump badging "$source_apk" | sed -n '1p')"
+          if [[ "$package_line" != "package: name='com.privateagent.private_agent.preview' versionCode='$version_code' versionName='$version_name'"* ]]; then
+            echo "::error::Preview APK package ID or version does not match pubspec.yaml."
+            printf 'aapt reported: %s\n' "$package_line"
+            exit 1
+          fi
+          signer_sha256="$(
+            keytool -exportcert \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storepass android \
+              -alias androiddebugkey |
+            openssl dgst -sha256 -binary | xxd -p -c 256 |
+            tr '[:upper:]' '[:lower:]'
+          )"
+          [[ "$signer_sha256" =~ ^[a-f0-9]{64}$ ]] || {
+            echo "::error::Could not calculate the preview signing certificate digest."
+            exit 1
+          }
+          signer_output="$("$apksigner" verify --print-certs "$source_apk" 2>&1)"
+          normalized_signer_output="$(
+            printf '%s' "$signer_output" |
+            tr -d ':\r' | tr '[:upper:]' '[:lower:]'
+          )"
+          [[ "$normalized_signer_output" == *"$signer_sha256"* ]] || {
+            echo "::error::Preview APK signer differs from the CI preview key."
+            exit 1
+          }
+          delivery="$RUNNER_TEMP/jarvis-preview-delivery"
+          mkdir -p "$delivery"
+          cp "$source_apk" "$delivery/JARVIS-Preview-${version_name}-${version_code}.apk"
+          apk_name="JARVIS-Preview-${version_name}-${version_code}.apk"
+          apk_sha256="$(sha256sum "$delivery/$apk_name" | cut -d ' ' -f 1)"
+          export APK_NAME="$apk_name" APK_SHA256="$apk_sha256"
+          export VERSION_NAME="$version_name" VERSION_CODE="$version_code"
+          export SIGNER_SHA256="$signer_sha256"
+          python3 - <<'PY'
+          import json, os
+          metadata = {
+              "channel": "preview",
+              "packageName": "com.privateagent.private_agent.preview",
+              "versionName": os.environ["VERSION_NAME"],
+              "versionCode": int(os.environ["VERSION_CODE"]),
+              "apk": os.environ["APK_NAME"],
+              "apkSha256": os.environ["APK_SHA256"],
+              "signerCertificateSha256": os.environ["SIGNER_SHA256"],
+              "sourceCommit": os.environ["BUILD_COMMIT"],
+              "workflowRunId": os.environ["BUILD_RUN_ID"],
+              "workflowRunNumber": int(os.environ["BUILD_RUN_NUMBER"]),
+          }
+          with open(os.path.join(os.environ["RUNNER_TEMP"],
+                                 "jarvis-preview-delivery", "build-info.json"),
+                    "w", encoding="utf-8") as handle:
+              json.dump(metadata, handle, ensure_ascii=False, indent=2)
+              handle.write("\n")
+          PY
+          test -s "$delivery/build-info.json"
+          cat > "$delivery/INSTALL.txt" <<'EOF'
+          JARVIS Preview APK
+
+          This is a preview build, not a stable release. Android will show its
+          normal package installer and requires the user to confirm installation.
+          The APK uses the preview package ID and does not replace the stable app.
+          Verify SHA256SUMS and build-info.json before installation.
+          EOF
+          (
+            cd "$delivery"
+            sha256sum "$apk_name" build-info.json INSTALL.txt > SHA256SUMS
+          )
+
+      - name: Upload verified preview delivery package
+        if: >-
+          ${{ !cancelled() && steps.analyze.outcome == 'success' &&
+          steps.tests.outcome == 'success' && steps.apk.outcome == 'success' &&
+          steps.package-preview.outcome == 'success' }}
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: Jarvis-Android-APK-${{ github.run_number }}
-          path: build/app/outputs/flutter-apk/app-preview-release.apk
-          if-no-files-found: warn
+          name: Jarvis-Android-Preview-${{ github.run_number }}
+          path: ${{ runner.temp }}/jarvis-preview-delivery/
+          if-no-files-found: error
           retention-days: 14
 
       - name: Enforce quality gate
@@ -106,6 +239,8 @@ jobs:
         shell: bash
         run: |
           [[ "${{ steps.pubget.outcome }}" == "success" ]]
+          [[ "${{ steps.dart-format.outcome }}" == "success" ]]
           [[ "${{ steps.analyze.outcome }}" == "success" ]]
           [[ "${{ steps.tests.outcome }}" == "success" ]]
           [[ "${{ steps.apk.outcome }}" == "success" ]]
+          [[ "${{ steps.package-preview.outcome }}" == "success" ]]
