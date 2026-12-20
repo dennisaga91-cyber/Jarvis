@@ -29,7 +29,7 @@ void main() {
 
       expect(
         () => JarvisUpdateManifest.fromJson(json),
-        throwsFormatException,
+        throwsA(isA<FormatException>()),
       );
     });
 
@@ -39,7 +39,7 @@ void main() {
 
       expect(
         () => JarvisUpdateManifest.fromJson(json),
-        throwsFormatException,
+        throwsA(isA<FormatException>()),
       );
     });
 
@@ -49,7 +49,7 @@ void main() {
 
       expect(
         () => JarvisUpdateManifest.fromJson(json),
-        throwsFormatException,
+        throwsA(isA<FormatException>()),
       );
     });
 
@@ -59,7 +59,7 @@ void main() {
 
       expect(
         () => JarvisUpdateManifest.fromJson(json),
-        throwsFormatException,
+        throwsA(isA<FormatException>()),
       );
     });
   });
