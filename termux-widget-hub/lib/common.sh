@@ -170,6 +170,33 @@ wh_detect_package() {
   return 1
 }
 
+wh_launch_jarvis_app() {
+  local stable="com.privateagent.private_agent"
+  local preview="com.privateagent.private_agent.preview"
+  if [[ -n "${JARVIS_PACKAGE:-}" ]]; then
+    wh_launch_package "$JARVIS_PACKAGE"
+    return $?
+  fi
+
+  # Prefer the stable package when both variants are installed. A stable
+  # in-place update retains this package ID, so the same widget stays current.
+  if wh_package_list | grep -Fxq "$stable"; then
+    wh_launch_package "$stable"
+    return $?
+  fi
+  if wh_package_list | grep -Fxq "$preview"; then
+    wh_launch_package "$preview"
+    return $?
+  fi
+
+  wh_detect_package 'jarvis|private.?agent'
+  local result=$?
+  if [[ "$result" -eq 1 ]]; then
+    wh_error "JARVIS ist noch nicht installiert. Installiere zuerst eine Preview- oder Stable-APK."
+  fi
+  return "$result"
+}
+
 wh_find_html() {
   local explicit="$1"
   local filename_pattern="$2"
