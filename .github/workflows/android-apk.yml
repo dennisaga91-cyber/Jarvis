@@ -68,6 +68,15 @@ jobs:
           java -version
           bash -n tool/install_copilot_linux.sh
 
+      - name: Run Termux Widget Hub checks
+        run: bash termux-widget-hub/tests/syntax-check.sh
+
+      - name: Verify changed Dart formatting
+        run: >-
+          dart format --output=none --set-exit-if-changed
+          lib/services/app_update_service.dart
+          test/app_update_service_test.dart
+
       - name: Prepare local.properties and missing Gradle wrapper
         run: bash tool/prepare_github_actions_android_build.sh
 
@@ -92,13 +101,87 @@ jobs:
         if: ${{ !cancelled() && steps.pubget.outcome == 'success' }}
         run: flutter build apk --release --flavor preview --no-pub
 
-      - name: Upload APK artifact
-        if: ${{ !cancelled() }}
+      - name: Package verified preview APK delivery
+        if: >-
+          ${{ !cancelled() && steps.analyze.outcome == 'success' &&
+          steps.tests.outcome == 'success' && steps.apk.outcome == 'success' }}
+        shell: bash
+        env:
+          BUILD_COMMIT: ${{ github.sha }}
+          BUILD_RUN_ID: ${{ github.run_id }}
+          BUILD_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          source_apk="build/app/outputs/flutter-apk/app-preview-release.apk"
+          test -s "$source_apk"
+          version="$(sed -n 's/^version: *//p' pubspec.yaml | head -n 1)"
+          version_name="${version%%+*}"
+          version_code="${version##*+}"
+          [[ "$version_code" =~ ^[0-9]+$ ]]
+          apksigner="$(find "$ANDROID_HOME/build-tools" -type f \
+            -name apksigner -print | sort -V | tail -n 1)"
+          test -x "$apksigner"
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f \
+            -name aapt -print | sort -V | tail -n 1)"
+          test -x "$aapt"
+          package_line="$("$aapt" dump badging "$source_apk" | sed -n '1p')"
+          [[ "$package_line" == "package: name='com.privateagent.private_agent.preview' versionCode='$version_code' versionName='$version_name'"* ]]
+          signer_sha256="$(
+            "$apksigner" verify --print-certs "$source_apk" |
+            sed -n 's/^Signer #1 certificate SHA-256 digest: //p' |
+            tr -d ':' | tr '[:upper:]' '[:lower:]'
+          )"
+          [[ "$signer_sha256" =~ ^[a-f0-9]{64}$ ]]
+          delivery="$RUNNER_TEMP/jarvis-preview-delivery"
+          mkdir -p "$delivery"
+          cp "$source_apk" "$delivery/JARVIS-Preview-${version_name}-${version_code}.apk"
+          apk_name="JARVIS-Preview-${version_name}-${version_code}.apk"
+          apk_sha256="$(sha256sum "$delivery/$apk_name" | cut -d ' ' -f 1)"
+          export APK_NAME="$apk_name" APK_SHA256="$apk_sha256"
+          export VERSION_NAME="$version_name" VERSION_CODE="$version_code"
+          export SIGNER_SHA256="$signer_sha256"
+          python3 - <<'PY'
+          import json, os
+          metadata = {
+              "channel": "preview",
+              "packageName": "com.privateagent.private_agent.preview",
+              "versionName": os.environ["VERSION_NAME"],
+              "versionCode": int(os.environ["VERSION_CODE"]),
+              "apk": os.environ["APK_NAME"],
+              "apkSha256": os.environ["APK_SHA256"],
+              "signerCertificateSha256": os.environ["SIGNER_SHA256"],
+              "sourceCommit": os.environ["BUILD_COMMIT"],
+              "workflowRunId": os.environ["BUILD_RUN_ID"],
+              "workflowRunNumber": int(os.environ["BUILD_RUN_NUMBER"]),
+          }
+          with open(os.path.join(os.environ["RUNNER_TEMP"],
+                                 "jarvis-preview-delivery", "build-info.json"),
+                    "w", encoding="utf-8") as handle:
+              json.dump(metadata, handle, ensure_ascii=False, indent=2)
+              handle.write("\n")
+          PY
+          cat > "$delivery/INSTALL.txt" <<'EOF'
+          JARVIS Preview APK
+
+          This is a preview build, not a stable release. Android will show its
+          normal package installer and requires the user to confirm installation.
+          The APK uses the preview package ID and does not replace the stable app.
+          Verify SHA256SUMS and build-info.json before installation.
+          EOF
+          (
+            cd "$delivery"
+            sha256sum "$apk_name" build-info.json INSTALL.txt > SHA256SUMS
+          )
+
+      - name: Upload verified preview delivery package
+        if: >-
+          ${{ !cancelled() && steps.analyze.outcome == 'success' &&
+          steps.tests.outcome == 'success' && steps.apk.outcome == 'success' }}
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: Jarvis-Android-APK-${{ github.run_number }}
-          path: build/app/outputs/flutter-apk/app-preview-release.apk
-          if-no-files-found: warn
+          name: Jarvis-Android-Preview-${{ github.run_number }}
+          path: ${{ runner.temp }}/jarvis-preview-delivery/
+          if-no-files-found: error
           retention-days: 14
 
       - name: Enforce quality gate

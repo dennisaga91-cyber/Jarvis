@@ -1,0 +1,184 @@
+JARVIS TERMUX WIDGET HUB
+========================
+
+ZWECK
+-----
+Der Hub bündelt häufige Startvorgänge auf deinem Samsung Galaxy S25 in
+Termux:Widget. Die Kacheln sind normale Termux-Shell-Skripte. Debian und
+Ubuntu werden über proot-distro gestartet; Copilot wird innerhalb von Debian
+ausgeführt. Android-Apps werden über ihre Paket-ID geöffnet. Lokale HTML-Apps
+werden bei Bedarf über einen kleinen Loopback-Webserver im Browser angezeigt.
+
+INSTALLATION
+------------
+Die Installation muss in der normalen Termux-Shell erfolgen – nicht am Prompt
+root@localhost in Debian oder Ubuntu.
+
+Einzeilige Installation (nur wenn ein signiertes, versioniertes Release
+veröffentlicht wurde):
+curl -fsSL "https://raw.githubusercontent.com/dennisaga91-cyber/Jarvis/termux-widget-hub-v1.0.0/termux-widget-hub/install-from-github.sh" | bash
+
+Der Hub-Release ist derzeit gesperrt: Es gibt noch keine unabhängige
+Manifest-Signaturprüfung. Deshalb ist dieser Installationsbefehl bis zur
+Einrichtung und erfolgreichen Prüfung der Signatur nicht verfügbar.
+
+Der Installer legt Folgendes an:
+  ~/.termux-widget-hub/       gemeinsame Logik, Hilfe, Konfiguration, Logs
+  ~/.shortcuts/               sichtbare Vordergrund-Kacheln
+  ~/.termux-widget-hub/run/   PID-Dateien lokaler Vorschau-Server
+  ~/.termux-widget-hub/logs/  Protokolle lokaler Vorschau-Server
+
+Die vorhandene Konfiguration ~/.termux-widget-hub/config.sh wird bei Updates
+nicht überschrieben. Vorhandene Dateien gleichen Namens werden gesichert,
+bevor ein vom Hub verwalteter Shortcut aktualisiert wird.
+
+WIDGET AKTUALISIEREN
+--------------------
+Nach der Installation fordert der Installer eine Aktualisierung von
+Termux:Widget an. Falls die Kacheln nicht erscheinen:
+  1. Termux:Widget auf dem Startbildschirm öffnen.
+  2. In Termux:Widget die Schaltfläche REFRESH verwenden.
+  3. Widget gegebenenfalls vom Startbildschirm entfernen und erneut hinzufügen.
+
+Termux:Widget zeigt Skripte aus ~/.shortcuts an. Skripte in
+~/.shortcuts/tasks sind für Hintergrundaufgaben gedacht; die Hub-Starter
+bleiben absichtlich im Vordergrund, damit interaktive Termux-/Linux-Sitzungen
+sichtbar bleiben.
+
+KACHELN
+-------
+JARVIS HUB - Widget Hub
+  Öffnet ein nummeriertes Menü mit allen Startern.
+
+JARVIS HUB - Debian / Ubuntu
+  Startet die bereits installierten proot-distro-Container. Die Shell bleibt
+  interaktiv, bis du dort exit eingibst.
+
+JARVIS HUB - Copilot
+  Startet GitHub Copilot CLI in Debian im Setup-Verzeichnis
+  /root/Jarvis-Copilot-Setup. Vor dem Start wird eine eigene D-Bus-Sitzung
+  geöffnet und der GNOME-Keyring-Entsperrer aufgerufen. Das Schlüsselbund-
+  Passwort wird verdeckt abgefragt – einmal je neu gestarteter Copilot-Sitzung.
+  Die vorhandene GitHub-Anmeldung wird von Copilot verwendet. Fehlt der
+  Entsperrer, bricht der Starter ab, statt Klartextspeicherung anzubieten.
+
+JARVIS HUB - JARVIS Dev
+  Startet Copilot im JARVIS-Repository mit eigener D-Bus-/Keyring-Sitzung und
+  verweigerten Shell- und Schreibwerkzeugen:
+    --deny-tool=shell --deny-tool=write
+  Das Schlüsselbund-Passwort wird verdeckt abgefragt. Dieser Modus ist für
+  lesende Prüfung gedacht, nicht für Codeänderungen.
+
+JARVIS HUB - JARVIS App
+  Öffnet die installierte JARVIS-Android-App. Wenn Stable und Preview
+  installiert sind, wird Stable bevorzugt; wenn nur Preview vorhanden ist,
+  wird Preview gestartet. Ein Stable-Update mit gleicher Paket-ID ersetzt
+  die installierte Version über Androids Installer, und diese Kachel startet
+  danach automatisch die aktualisierte App. Bei abweichender Paket-ID
+  JARVIS_PACKAGE in config.sh setzen.
+
+JARVIS HUB - Blender
+  Sucht einen bereits vorhandenen Shortcut, dessen Dateiname "blender"
+  enthält, und führt ihn aus. Alternativ kann BLENDER_SCRIPT in der
+  Konfiguration auf den exakten Pfad zeigen.
+
+JARVIS HUB - Soulmonsters
+  Sucht vorhandene Benutzer-Shortcuts mit "soulmon" im Dateinamen und führt
+  den passenden Starter aus. Bestehende Soulmonsters-Skripte bleiben erhalten.
+  Bei mehreren Treffern bitte SOULMONSTERS_SCRIPT konfigurieren.
+
+JARVIS HUB - DSA Hub
+  Sucht nach DSA_Hub*.html in typischen Download-/Documents-/Projects-
+  Verzeichnissen und zeigt die Datei im Browser. Alternativ DSA_HUB_HTML oder
+  DSA_HUB_URL in config.sh setzen.
+
+JARVIS HUB - MediaForge / BuchWerkstatt
+  Prüft zunächst installierte Android-Pakete anhand des Namens. Bei genau einem
+  Treffer wird die App geöffnet. Bei mehreren Treffern muss die Paket-ID in
+  config.sh eingetragen werden. Falls keine App installiert ist, kann der
+  Starter einen lokalen HTML-Pfad oder eine URL öffnen.
+
+KONFIGURATION
+-------------
+Datei:
+  ~/.termux-widget-hub/config.sh
+
+Beispiel für vorhandenen Blender- und Soulmonsters-Starter:
+  BLENDER_SCRIPT="$HOME/.shortcuts/Blender Studio"
+  SOULMONSTERS_SCRIPT="$HOME/.shortcuts/Soulmonsters Studio"
+
+Beispiel für eine lokale HTML-Datei:
+  DSA_HUB_HTML="$HOME/storage/shared/Download/DSA_Hub_3.3.8_index.html"
+
+Beispiel für installierte Android-Apps:
+  JARVIS_PACKAGE="dein.tatsaechlicher.jarvis.package.name"
+  MEDIAFORGE_PACKAGE="dein.tatsaechlicher.package.name"
+  BUCHWERKSTATT_PACKAGE="de.buchwerkstatt.offline"
+
+Wichtig: Die Paket-ID von MediaForge ist hier absichtlich nicht vorgegeben.
+Du findest echte IDs über die Diagnose-Kachel oder mit:
+  pm list packages | grep -Ei 'media|buch'
+
+Synapse befindet sich noch in Entwicklung und ist deshalb noch keine Widget-Kachel.
+
+Wenn Android-Shared-Storage noch nicht eingebunden ist:
+  termux-setup-storage
+Danach kann der Hub unter ~/storage/shared suchen.
+
+HTML-START
+----------
+Lokale HTML-Dateien werden nicht als file:// geöffnet. Stattdessen startet
+der Hub einen lokalen Vorschau-Server ausschließlich auf 127.0.0.1. Der Zugriff
+erfordert ein zufälliges, lokal gespeichertes Token; Verzeichnislisten sind
+gesperrt. Die Vorschau wird im Browser geöffnet. Die Serverprotokolle liegen in:
+  ~/.termux-widget-hub/logs/
+Die verwendeten Ports stehen in config.sh. Es ist keine Cloud-Verbindung
+erforderlich.
+
+DIAGNOSE
+--------
+Die Kachel "JARVIS HUB - Diagnose" zeigt:
+  - vorhandene Termux-Werkzeuge,
+  - erkannte Debian-/Ubuntu-Container,
+  - Termux:Widget-Installation,
+  - vorhandene Blender-/Soulmonsters-Starter,
+  - passende installierte Android-Pakete,
+  - Status des gemeinsamen Speichers.
+
+Die Diagnose verändert keine Dateien und zeigt keine API-Schlüssel oder Tokens.
+
+BEISPIELE
+---------
+1) Debian öffnen:
+   Termux-Widget -> JARVIS HUB - Debian
+   Im Debian-Terminal arbeiten; mit "exit" zurück zu Termux.
+
+2) Copilot öffnen:
+   Termux-Widget -> JARVIS HUB - Copilot
+   In Copilot /help oder die gewünschte Funktion verwenden.
+
+3) DSA Dashboard starten:
+   Termux-Widget -> JARVIS HUB - DSA Hub
+   Der lokale Browser-Server wird gestartet und die HTML-Seite geöffnet.
+
+4) Vorhandenen Soulmonsters-Starter starten:
+   Termux-Widget -> JARVIS HUB - Soulmonsters
+   Der bestehende Benutzerstarter wird ausgeführt; er wird nicht ersetzt.
+
+SICHERHEIT UND GRENZEN
+----------------------
+- Der Installer muss in der Termux-Host-Shell ausgeführt werden.
+- Debian-/Ubuntu-Container bleiben getrennte Umgebungen.
+- Es werden keine API-Schlüssel, Passwörter oder GitHub-Tokens in der
+  Konfiguration gespeichert.
+- Vorhandene Blender-/Soulmonsters-Skripte werden gesucht und wiederverwendet.
+- Nicht erkannte Apps erhalten keine erfundenen Paket-IDs oder Pfade.
+- Der lokale HTML-Server bindet nur an 127.0.0.1.
+- Der Hub installiert weder Blender noch MediaForge, BuchWerkstatt
+  noch Termux:Widget selbst.
+- Eine nicht installierte App oder nicht vorhandene HTML-Datei wird als
+  fehlend gemeldet; der Hub erzeugt keine falschen Erfolgsmeldungen.
+
+HILFE
+-----
+Diese Datei ist jederzeit über die Kachel "JARVIS HUB - Hilfe" verfügbar.

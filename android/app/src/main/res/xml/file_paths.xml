@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <external-cache-path name="external_cache" path="." />
-    <cache-path name="internal_cache" path="." />
-    <!-- Dedicated private cache path for APKs verified by the in-app updater. -->
+    <cache-path name="camera_snapshots" path="camera_snapshots/" />
     <cache-path name="jarvis_updates" path="jarvis-updates/" />
-    <files-path name="internal_files" path="." />
 </paths>
 

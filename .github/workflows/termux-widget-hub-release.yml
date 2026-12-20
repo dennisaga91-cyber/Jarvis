@@ -1,0 +1,37 @@
+name: Termux Widget Hub Release
+
+on:
+  push:
+    tags:
+      - 'termux-widget-hub-v*'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+      - name: Require a protected tag on master
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          REF_PROTECTED: ${{ github.ref_protected }}
+        run: |
+          [[ "$RELEASE_TAG" == termux-widget-hub-v* ]]
+          [[ "$REF_PROTECTED" == "true" ]] || {
+            echo "::error::Widget Hub releases require a protected version tag."
+            exit 1
+          }
+          git fetch origin master
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/master || {
+            echo "::error::Widget Hub releases must come from a commit merged into master."
+            exit 1
+          }
+      - name: Block unsigned releases until independent signing is configured
+        run: |
+          echo "::error::Termux Widget Hub releases require an independently signed manifest. Provision an existing signing key and implement signature verification before enabling publication."
+          exit 1

@@ -11,16 +11,35 @@ import 'package:path_provider/path_provider.dart';
 /// Android's PackageInstaller still requires the user to confirm installation.
 /// The native side rechecks package ID, version, SHA-256 and signing certificate.
 class JarvisUpdateService {
-  JarvisUpdateService({http.Client? client}) : _client = client ?? http.Client();
+  JarvisUpdateService({
+    http.Client? client,
+    Future<Directory> Function()? temporaryDirectoryProvider,
+    int maxApkBytes = _maximumApkBytes,
+  })  : _client = client ?? http.Client(),
+        _temporaryDirectoryProvider =
+            temporaryDirectoryProvider ?? getTemporaryDirectory,
+        _maxApkBytes = maxApkBytes {
+    if (maxApkBytes <= 0 || maxApkBytes > _maximumApkBytes) {
+      throw ArgumentError.value(
+        maxApkBytes,
+        'maxApkBytes',
+        'Must be between 1 and $_maximumApkBytes bytes.',
+      );
+    }
+  }
 
   static const String stablePackageName = 'com.privateagent.private_agent';
+  static const int _maximumApkBytes = 512 * 1024 * 1024;
   static const String _repository = 'dennisaga91-cyber/Jarvis';
-  static const String _latestReleaseApi =
-      'https://api.github.com/repos/$_repository/releases/latest';
+  static const String _releasesApi =
+      'https://api.github.com/repos/$_repository/releases?per_page=100';
   static const MethodChannel _updateChannel =
       MethodChannel('com.privateagent/updates');
 
   final http.Client _client;
+  final Future<Directory> Function() _temporaryDirectoryProvider;
+  final int _maxApkBytes;
+  bool _downloadInProgress = false;
 
   Future<InstalledJarvisInfo> getInstalledInfo() async {
     final raw = await _updateChannel.invokeMapMethod<String, dynamic>(
@@ -47,6 +66,7 @@ class JarvisUpdateService {
   }
 
   Future<JarvisUpdateCheckResult> checkForUpdates() async {
+    await _cleanIncompleteDownloads();
     final installed = await getInstalledInfo();
     if (installed.packageName != stablePackageName) {
       return JarvisUpdateCheckResult(
@@ -60,7 +80,7 @@ class JarvisUpdateService {
 
     final response = await _client
         .get(
-          Uri.parse(_latestReleaseApi),
+          Uri.parse(_releasesApi),
           headers: const {
             'Accept': 'application/vnd.github+json',
             'User-Agent': 'JARVIS-Android-Updater',
@@ -81,7 +101,23 @@ class JarvisUpdateService {
       );
     }
 
-    final release = _decodeJsonObject(response.body, 'GitHub Release');
+    final decodedReleases = _decodeJsonList(response.body, 'GitHub Releases');
+    Map<String, dynamic>? release;
+    for (final candidate in decodedReleases.whereType<Map<String, dynamic>>()) {
+      if (candidate['prerelease'] != true &&
+          RegExp(r'^v\d+\.\d+\.\d+$')
+              .hasMatch(candidate['tag_name']?.toString() ?? '')) {
+        release = candidate;
+        break;
+      }
+    }
+    if (release == null) {
+      return JarvisUpdateCheckResult(
+        installed: installed,
+        update: null,
+        message: 'Es wurde noch kein offizielles Stable-Release veröffentlicht.',
+      );
+    }
     final assets = release['assets'];
     if (assets is! List) {
       throw const JarvisUpdateException(
@@ -120,12 +156,14 @@ class JarvisUpdateService {
       manifestResponse.body,
       'JARVIS Update-Manifest',
     );
-    if (manifest['schemaVersion'] != 1) {
+    if (manifest['schemaVersion'] is! int ||
+        manifest['schemaVersion'] != 1) {
       throw const JarvisUpdateException(
         'Die Version des Update-Manifests wird nicht unterstützt.',
       );
     }
 
+    final tagName = release['tag_name']?.toString() ?? '';
     final packageName = manifest['packageName']?.toString() ?? '';
     if (packageName != stablePackageName ||
         packageName != installed.packageName) {
@@ -134,7 +172,8 @@ class JarvisUpdateService {
       );
     }
 
-    final versionCode = (manifest['versionCode'] as num?)?.toInt() ?? 0;
+    final rawVersionCode = manifest['versionCode'];
+    final versionCode = rawVersionCode is int ? rawVersionCode : 0;
     final versionName = manifest['versionName']?.toString() ?? '';
     final apkName = manifest['apkAsset']?.toString() ?? '';
     final apkSha256 = manifest['apkSha256']?.toString().toLowerCase() ?? '';
@@ -143,8 +182,10 @@ class JarvisUpdateService {
     final changelog = manifest['changelog']?.toString() ?? '';
 
     if (versionCode <= 0 ||
-        versionName.isEmpty ||
-        apkName.isEmpty ||
+        !RegExp(r'^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$')
+            .hasMatch(versionName) ||
+        tagName != 'v$versionName' ||
+        apkName != 'JARVIS-$versionName-$versionCode.apk' ||
         !RegExp(r'^[a-f0-9]{64}$').hasMatch(apkSha256) ||
         !RegExp(r'^[a-f0-9]{64}$').hasMatch(signerSha256)) {
       throw const JarvisUpdateException(
@@ -179,6 +220,10 @@ class JarvisUpdateService {
       apkSha256: apkSha256,
       signerSha256: signerSha256,
       changelog: changelog,
+      packageName: packageName,
+      installedVersionName: installed.versionName,
+      installedVersionCode: installed.versionCode,
+      installedSignerSha256: Set.unmodifiable(installed.signerSha256),
     );
 
     if (versionCode <= installed.versionCode) {
@@ -198,101 +243,160 @@ class JarvisUpdateService {
   }
 
   Future<String> downloadAndInstall(JarvisUpdateInfo update) async {
+    if (_downloadInProgress) {
+      throw const JarvisUpdateException(
+        'Ein JARVIS-Update wird bereits heruntergeladen.',
+      );
+    }
+    _downloadInProgress = true;
+    try {
+      return await _downloadAndInstall(update);
+    } finally {
+      _downloadInProgress = false;
+    }
+  }
+
+  Future<String> _downloadAndInstall(JarvisUpdateInfo update) async {
+    final installedBeforeDownload = await getInstalledInfo();
+    _requireUnchangedInstall(update, installedBeforeDownload);
     _validateGithubReleaseUrl(update.apkUrl);
-    final cache = await getTemporaryDirectory();
+    final cache = await _temporaryDirectoryProvider();
     final updateDirectory = Directory(
       '${cache.path}${Platform.pathSeparator}jarvis-updates',
     );
     await updateDirectory.create(recursive: true);
+    await _cleanIncompleteDownloads(updateDirectory);
 
     final safeName = update.apkName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
     final apkFile = File(
       '${updateDirectory.path}${Platform.pathSeparator}$safeName',
     );
-    if (await apkFile.exists()) {
-      await apkFile.delete();
-    }
-
-    final request = http.Request('GET', Uri.parse(update.apkUrl))
-      ..headers['User-Agent'] = 'JARVIS-Android-Updater';
-    final streamed = await _client
-        .send(request)
-        .timeout(const Duration(minutes: 2));
-    if (streamed.statusCode != 200) {
-      throw JarvisUpdateException(
-        'APK-Download fehlgeschlagen (HTTP ${streamed.statusCode}).',
-      );
-    }
-    const maximumApkBytes = 512 * 1024 * 1024;
-    final contentLength = streamed.contentLength;
-    if (contentLength != null && contentLength > maximumApkBytes) {
-      throw const JarvisUpdateException(
-        'Die Update-APK überschreitet 512 MiB. Download wurde abgebrochen.',
-      );
-    }
-
-    final sink = apkFile.openWrite();
-    var downloadedBytes = 0;
+    final partialFile = File('${apkFile.path}.part');
     try {
-      await for (final chunk in streamed.stream.timeout(
-        const Duration(minutes: 3),
-      )) {
-        downloadedBytes += chunk.length;
-        if (downloadedBytes > maximumApkBytes) {
-          throw const JarvisUpdateException(
-            'Die Update-APK überschreitet 512 MiB. Download wurde abgebrochen.',
-          );
-        }
-        sink.add(chunk);
+      final request = http.Request('GET', Uri.parse(update.apkUrl))
+        ..headers['User-Agent'] = 'JARVIS-Android-Updater';
+      final streamed = await _client
+          .send(request)
+          .timeout(const Duration(minutes: 2));
+      if (streamed.statusCode != 200) {
+        throw JarvisUpdateException(
+          'APK-Download fehlgeschlagen (HTTP ${streamed.statusCode}).',
+        );
       }
-      await sink.flush();
+
+      final contentLength = streamed.contentLength;
+      if (contentLength != null && contentLength > _maxApkBytes) {
+        throw const JarvisUpdateException(
+          'Die Update-APK überschreitet 512 MiB. Download wurde abgebrochen.',
+        );
+      }
+
+      var downloadedBytes = 0;
+      final sink = partialFile.openWrite();
+      try {
+        await for (final chunk in streamed.stream.timeout(
+          const Duration(minutes: 3),
+        )) {
+          downloadedBytes += chunk.length;
+          if (downloadedBytes > _maxApkBytes) {
+            throw const JarvisUpdateException(
+              'Die Update-APK überschreitet 512 MiB. Download wurde abgebrochen.',
+            );
+          }
+          sink.add(chunk);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+
+      final actualFileLength = await partialFile.length();
+      if (downloadedBytes <= 0 || actualFileLength != downloadedBytes) {
+        throw const JarvisUpdateException(
+          'Die heruntergeladene APK ist leer oder unvollständig.',
+        );
+      }
       if (contentLength != null && downloadedBytes != contentLength) {
         throw const JarvisUpdateException(
           'Der APK-Download wurde unvollständig übertragen.',
         );
       }
+
+      final actualSha256 = (await sha256
+              .bind(partialFile.openRead())
+              .first)
+          .toString()
+          .toLowerCase();
+      if (actualSha256 != update.apkSha256) {
+        throw const JarvisUpdateException(
+          'SHA-256-Prüfung fehlgeschlagen. Die APK wurde gelöscht.',
+        );
+      }
+
+      final installedBeforeHandoff = await getInstalledInfo();
+      _requireUnchangedInstall(update, installedBeforeHandoff);
+
+      await partialFile.rename(apkFile.path);
+
+      final result = await _updateChannel.invokeMapMethod<String, dynamic>(
+        'installVerifiedApk',
+        <String, Object>{
+          'path': apkFile.path,
+          'sha256': update.apkSha256,
+          'packageName': stablePackageName,
+          'versionCode': update.versionCode,
+          'signerSha256': update.signerSha256,
+        },
+      );
+      final status = result?['status']?.toString() ?? '';
+      if (status != 'permission_required' && status != 'installer_launched') {
+        throw const JarvisUpdateException(
+          'Android hat den Installationsdialog nicht geöffnet.',
+        );
+      }
+      return status;
     } catch (_) {
-      await sink.close();
-      if (await apkFile.exists()) await apkFile.delete();
+      if (await partialFile.exists()) {
+        await partialFile.delete();
+      }
       rethrow;
     }
-    await sink.close();
+  }
 
-    if (downloadedBytes <= 0 ||
-        !await apkFile.exists() ||
-        await apkFile.length() != downloadedBytes) {
-      if (await apkFile.exists()) await apkFile.delete();
+  Future<void> _cleanIncompleteDownloads([Directory? updateDirectory]) async {
+    final directory = updateDirectory ??
+        Directory(
+          '${(await _temporaryDirectoryProvider()).path}'
+          '${Platform.pathSeparator}jarvis-updates',
+        );
+    if (!await directory.exists()) return;
+
+    await for (final entry in directory.list(followLinks: false)) {
+      if (entry is File && entry.path.endsWith('.apk.part')) {
+        await entry.delete();
+      }
+    }
+  }
+
+  void _requireUnchangedInstall(
+    JarvisUpdateInfo update,
+    InstalledJarvisInfo current,
+  ) {
+    final sameSigners = current.signerSha256.length ==
+            update.installedSignerSha256.length &&
+        current.signerSha256.containsAll(update.installedSignerSha256);
+    if (current.packageName != stablePackageName ||
+        current.packageName != update.packageName ||
+        current.versionName != update.installedVersionName ||
+        current.versionCode != update.installedVersionCode ||
+        !sameSigners ||
+        !current.signerSha256.contains(update.signerSha256) ||
+        update.versionCode <= current.versionCode) {
       throw const JarvisUpdateException(
-        'Die heruntergeladene APK ist leer oder unvollständig.',
+        'Die installierte JARVIS-Version oder Signatur hat sich seit der '
+        'Update-Prüfung geändert. Bitte erneut nach Updates suchen.',
       );
     }
-
-    final actualSha256 =
-        (await sha256.bind(apkFile.openRead()).first).toString().toLowerCase();
-    if (actualSha256 != update.apkSha256) {
-      await apkFile.delete();
-      throw const JarvisUpdateException(
-        'SHA-256-Prüfung fehlgeschlagen. Die APK wurde gelöscht.',
-      );
-    }
-
-    final result = await _updateChannel.invokeMapMethod<String, dynamic>(
-      'installVerifiedApk',
-      <String, Object>{
-        'path': apkFile.path,
-        'sha256': update.apkSha256,
-        'packageName': stablePackageName,
-        'versionCode': update.versionCode,
-        'signerSha256': update.signerSha256,
-      },
-    );
-    final status = result?['status']?.toString() ?? '';
-    if (status != 'permission_required' && status != 'installer_launched') {
-      throw const JarvisUpdateException(
-        'Android hat den Installationsdialog nicht geöffnet.',
-      );
-    }
-    return status;
   }
 
   Map<String, dynamic> _decodeJsonObject(String body, String label) {
@@ -305,12 +409,23 @@ class JarvisUpdateService {
     throw JarvisUpdateException('$label ist kein gültiges JSON-Objekt.');
   }
 
+  List<dynamic> _decodeJsonList(String body, String label) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is List<dynamic>) return decoded;
+    } on FormatException {
+      // Replaced with a safe, user-facing message below.
+    }
+    throw JarvisUpdateException('$label ist keine gültige JSON-Liste.');
+  }
+
   void _validateGithubReleaseUrl(String value) {
     final uri = Uri.tryParse(value);
     if (uri == null ||
         uri.scheme != 'https' ||
         uri.host != 'github.com' ||
-        uri.userInfo.isNotEmpty) {
+        uri.userInfo.isNotEmpty ||
+        !uri.path.startsWith('/$_repository/releases/download/')) {
       throw const JarvisUpdateException(
         'Das Release enthält eine nicht erlaubte Download-Adresse.',
       );
@@ -347,6 +462,10 @@ class JarvisUpdateInfo {
     required this.apkSha256,
     required this.signerSha256,
     required this.changelog,
+    required this.packageName,
+    required this.installedVersionName,
+    required this.installedVersionCode,
+    required this.installedSignerSha256,
   });
 
   final String versionName;
@@ -356,6 +475,10 @@ class JarvisUpdateInfo {
   final String apkSha256;
   final String signerSha256;
   final String changelog;
+  final String packageName;
+  final String installedVersionName;
+  final int installedVersionCode;
+  final Set<String> installedSignerSha256;
 }
 
 class JarvisUpdateCheckResult {
