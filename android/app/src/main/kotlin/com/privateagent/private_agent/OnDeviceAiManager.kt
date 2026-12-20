@@ -120,7 +120,9 @@ class OnDeviceAiManager(context: Context) :
     private val modelPreferences = appContext.getSharedPreferences(MODEL_PREFERENCES, Context.MODE_PRIVATE)
     private val totalRamBytes: Long = detectTotalRamBytes()
     private val recommendedDefaultModelId: String = when {
-        totalRamBytes <= 0L -> "gemma4_e2b"
+        // If Android cannot report physical RAM, choose the smallest model
+        // profile rather than assuming a larger model will fit.
+        totalRamBytes <= 0L -> COMPACT_MODEL_ID
         totalRamBytes < COMPACT_PROFILE_MAX_RAM_BYTES -> COMPACT_MODEL_ID
         totalRamBytes < BALANCED_PROFILE_MAX_RAM_BYTES -> "gemma4_e2b"
         else -> DEFAULT_MODEL_ID
@@ -128,9 +130,9 @@ class OnDeviceAiManager(context: Context) :
     @Volatile private var selectedModelId: String = run {
         val savedId = modelPreferences.getString(SELECTED_MODEL_KEY, null)
         val savedVariant = MODEL_VARIANTS.firstOrNull { it.id == savedId }
-        if (savedVariant != null && totalRamBytes > 0L &&
-            totalRamBytes < savedVariant.minimumRamBytes
-        ) {
+        if (savedVariant != null && (
+            totalRamBytes <= 0L || totalRamBytes < savedVariant.minimumRamBytes
+        )) {
             // Keep downloaded larger models on disk, but do not select them
             // automatically on a device with insufficient physical RAM.
             recommendedDefaultModelId
@@ -163,7 +165,7 @@ class OnDeviceAiManager(context: Context) :
     }
 
     private fun isCompatibleWithDevice(variant: ModelVariant): Boolean =
-        totalRamBytes <= 0L || totalRamBytes >= variant.minimumRamBytes
+        totalRamBytes > 0L && totalRamBytes >= variant.minimumRamBytes
 
     private fun deviceProfileName(): String = when {
         totalRamBytes <= 0L -> "RAM-Profil nicht ermittelbar · sichere E2B-Auswahl"
@@ -360,86 +362,112 @@ class OnDeviceAiManager(context: Context) :
     }
 
     private fun downloadModelFile(variant: ModelVariant, finalFile: File, partialFile: File) {
-        var offset = if (partialFile.isFile) partialFile.length() else 0L
-        val connection = (URL(variant.url).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = true
-            connectTimeout = 30_000
-            readTimeout = 90_000
-            setRequestProperty("User-Agent", "PrivateAgent-Android")
-            if (offset > 0L) setRequestProperty("Range", "bytes=$offset-")
-        }
-
-        try {
-            val responseCode = connection.responseCode
-            val append = offset > 0L && responseCode == HttpURLConnection.HTTP_PARTIAL
-            if (responseCode != HttpURLConnection.HTTP_OK && !append) {
-                throw IllegalStateException("Model server returned HTTP $responseCode.")
+        var restartedFromZero = false
+        while (true) {
+            val offset = if (partialFile.isFile) partialFile.length() else 0L
+            val connection = (URL(variant.url).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = 30_000
+                readTimeout = 90_000
+                setRequestProperty("User-Agent", "PrivateAgent-Android")
+                if (offset > 0L) setRequestProperty("Range", "bytes=$offset-")
             }
 
-            if (!append) {
-                offset = 0L
-                if (partialFile.exists() && !partialFile.delete()) {
+            try {
+                val responseCode = connection.responseCode
+                val contentRange = connection.getHeaderField("Content-Range")
+                val rangeStart = contentRange
+                    ?.let { Regex("^bytes (\\d+)-(\\d+)/(\\d+|\\*)$").matchEntire(it) }
+                    ?.groupValues?.getOrNull(1)
+                    ?.toLongOrNull()
+
+                // A stale/complete partial can make a server answer 416. A
+                // malformed or mismatched 206 range is equally unsafe to append.
+                val invalidResume = offset > 0L && (
+                    responseCode == HttpURLConnection.HTTP_REQUESTED_RANGE_NOT_SATISFIABLE ||
+                        (responseCode == HttpURLConnection.HTTP_PARTIAL && rangeStart != offset)
+                    )
+                if (invalidResume) {
+                    if (restartedFromZero) {
+                        throw IllegalStateException(
+                            "The model server returned an invalid range twice; download was stopped safely."
+                        )
+                    }
+                    if (partialFile.exists() && !partialFile.delete()) {
+                        throw IllegalStateException("Could not reset the incomplete model download.")
+                    }
+                    restartedFromZero = true
+                    continue
+                }
+
+                val append = offset > 0L && responseCode == HttpURLConnection.HTTP_PARTIAL
+                if (responseCode != HttpURLConnection.HTTP_OK && !append) {
+                    throw IllegalStateException("Model server returned HTTP $responseCode.")
+                }
+
+                val effectiveOffset = if (append) offset else 0L
+                if (!append && partialFile.exists() && !partialFile.delete()) {
                     throw IllegalStateException("Could not reset the incomplete model download.")
                 }
-            }
 
-            val responseLength = connection.contentLengthLong
-            val contentRange = connection.getHeaderField("Content-Range")
-            val totalBytes = if (contentRange != null) {
-                Regex("/(\\d+)$").find(contentRange)?.groupValues?.getOrNull(1)?.toLongOrNull()
-                    ?: (if (responseLength > 0) offset + responseLength else -1L)
-            } else if (responseLength > 0L) {
-                offset + responseLength
-            } else {
-                -1L
-            }
-
-            connection.inputStream.use { input ->
-                FileOutputStream(partialFile, append).use { output ->
-                    val buffer = ByteArray(1024 * 1024)
-                    var downloaded = offset
-                    var lastReport = 0L
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                        downloaded += count
-                        val now = System.currentTimeMillis()
-                        if (now - lastReport >= 300L) {
-                            emitProgress("downloading", downloaded, totalBytes)
-                            lastReport = now
-                        }
-                    }
-                    output.fd.sync()
-                    emitProgress("verifying", downloaded, totalBytes)
+                val responseLength = connection.contentLengthLong
+                val totalBytes = if (contentRange != null) {
+                    Regex("/(\\d+)$").find(contentRange)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                        ?: (if (responseLength > 0L) effectiveOffset + responseLength else -1L)
+                } else if (responseLength > 0L) {
+                    effectiveOffset + responseLength
+                } else {
+                    -1L
                 }
-            }
 
-            val completedBytes = partialFile.length()
-            if (completedBytes < variant.minimumBytes) {
-                throw IllegalStateException(
-                    "The model download is incomplete ($completedBytes bytes). " +
-                        "Retry the download; the partial file will be resumed when supported."
-                )
-            }
+                connection.inputStream.use { input ->
+                    FileOutputStream(partialFile, append).use { output ->
+                        val buffer = ByteArray(1024 * 1024)
+                        var downloaded = effectiveOffset
+                        var lastReport = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            downloaded += count
+                            val now = System.currentTimeMillis()
+                            if (now - lastReport >= 300L) {
+                                emitProgress("downloading", downloaded, totalBytes)
+                                lastReport = now
+                            }
+                        }
+                        output.fd.sync()
+                        emitProgress("verifying", downloaded, totalBytes)
+                    }
+                }
 
-            val actualHash = sha256(partialFile)
-            if (!actualHash.equals(variant.sha256, ignoreCase = true)) {
-                partialFile.delete()
-                throw IllegalStateException(
-                    "Model integrity check failed (SHA-256 mismatch). The incomplete file was removed."
-                )
-            }
+                val completedBytes = partialFile.length()
+                if (completedBytes < variant.minimumBytes) {
+                    throw IllegalStateException(
+                        "The model download is incomplete ($completedBytes bytes). " +
+                            "Retry the download; the partial file will be resumed when supported."
+                    )
+                }
 
-            if (finalFile.exists() && !finalFile.delete()) {
-                throw IllegalStateException("Could not replace the previous model file.")
+                val actualHash = sha256(partialFile)
+                if (!actualHash.equals(variant.sha256, ignoreCase = true)) {
+                    partialFile.delete()
+                    throw IllegalStateException(
+                        "Model integrity check failed (SHA-256 mismatch). The incomplete file was removed."
+                    )
+                }
+
+                if (finalFile.exists() && !finalFile.delete()) {
+                    throw IllegalStateException("Could not replace the previous model file.")
+                }
+                if (!partialFile.renameTo(finalFile)) {
+                    throw IllegalStateException("Could not finalize the verified model file.")
+                }
+                rememberVerifiedModel(finalFile)
+                return
+            } finally {
+                connection.disconnect()
             }
-            if (!partialFile.renameTo(finalFile)) {
-                throw IllegalStateException("Could not finalize the verified model file.")
-            }
-            rememberVerifiedModel(finalFile)
-        } finally {
-            connection.disconnect()
         }
     }
 
