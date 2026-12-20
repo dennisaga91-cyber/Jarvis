@@ -113,7 +113,7 @@ void main() {
     expect(result.update, isNotNull);
     expect(result.update!.versionName, '1.2.1');
     expect(result.update!.versionCode, 4);
-    expect(result.update!.apkSha256, 'c' * 64);
+    expect(result.update!.apkSha256, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc');
     service.dispose();
   });
 
