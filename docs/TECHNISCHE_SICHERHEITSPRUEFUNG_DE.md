@@ -25,7 +25,7 @@ Die Lösung ist erst nach einem erfolgreichen Android-Build und einem Starttest 
 
 Dateien: `settings_service.dart`, `settings_screen.dart`, `ai_service.dart`
 
-- Der integrierte lokale Anbieter ist standardmäßig ausgewählt. Die konkrete Modellvariante wird anhand des vom Android-System gemeldeten physischen RAMs empfohlen: SmolLM2 360M für 4–6 GB, Gemma 4 E2B für 6–9 GB, Gemma 4 E4B ab 9 GB. Modell-Downloads beginnen erst nach ausdrücklichem Start in den Einstellungen.
+- Der integrierte lokale Anbieter ist standardmäßig ausgewählt. Die konkrete Modellvariante wird anhand des vom Android-System gemeldeten physischen RAMs empfohlen: SmolLM2 360M für 4–6 GB, Gemma 4 E2B für 6–9 GB, Gemma 4 E4B ab 9 GB. Wenn Android den RAM nicht melden kann, wird vorsichtshalber das kompakte SmolLM2-Profil empfohlen. Modell-Downloads beginnen erst nach ausdrücklichem Start in den Einstellungen.
 - Zusätzlich gibt es getrennte Cloud-Presets für kostenlose Tarife (Groq Free, OpenRouter Free und Gemini Free) und nutzungsabhängige bezahlte APIs (DeepSeek, OpenAI, Gemini Paid und Groq Developer).
 - Die Einstellungen zeigen Abo- bzw. API-Abrechnungsmodell, Usage-Preise, Kontingente, Datenschutzhinweise, offizielle Preis-/Limitseiten und den Prüfstand der Preisinformationen.
 - Ein ChatGPT-, Gemini- oder anderes Verbraucher-Abo wird nicht mit der jeweiligen API-Abrechnung gleichgesetzt.
@@ -108,15 +108,15 @@ Die RAM-Schwellen sind konservative Auswahlregeln, keine Garantie für eine best
 JARVIS zeigt optionale Browser-Verknüpfungen zu externen Diensten. Das sind keine integrierten lokalen Generatoren und keine API-Verbindungen:
 
 - Perchance AI Image Generator: kostenloser externer Text-zu-Bild-Generator.
-- Google Vids: bis zu drei KI-Videos pro Monat mit jeweils bis zu 15 Sekunden ohne Zusatzkosten mit Google-Konto (Stand der Google-Ankündigung vom 05.11.2026). Der offizielle Einstieg ist `https://vids.new`. Optionale deutsche Google-AI-Abos: Plus 4,99 €/Monat (400 GB) oder 9,99 €/Monat (2 TB), Pro 21,99 €/Monat, Ultra 99,99 €/Monat bzw. 219,99 €/Monat je nach Nutzungslimit. Das konkrete Vids-Kontingent wird im jeweiligen Google-Konto angezeigt.
-- Digen AI MiniMax H3: kostenloser Zugriff nur begrenzt, mit 360p und maximal 5 Sekunden. Die Tarifseite nennt für H3 30 Credits je 5 Sekunden bzw. 50 Credits je 10 Sekunden, sofern der gewählte Tarif diese Länge unterstützt. Digen Ultra: USD 4,99 monatlich oder USD 2,99 pro Monat bei Jahresabrechnung; Ultra Pro: USD 9,99 monatlich oder USD 5,99 pro Monat bei Jahresabrechnung; Ultra Max: USD 19,99 monatlich oder USD 11,99 pro Monat bei Jahresabrechnung.
+- Google Vids: bis zu drei KI-Videos pro Monat mit jeweils bis zu 15 Sekunden ohne Zusatzkosten mit Google-Konto (Stand der Google-Ankündigung vom 05.11.2026). Der offizielle Einstieg ist `https://vids.new`. Optionale deutsche Google-AI-Abos: Plus 4,99 €/Monat (400 GB) oder 9,99 €/Monat (2 TB), Pro 21,99 €/Monat, Ultra 99,99 €/Monat (5×-Nutzungslimit) bzw. 219,99 €/Monat (20×-Nutzungslimit). Das konkrete Vids-Kontingent wird im jeweiligen Google-Konto angezeigt.
+- Digen AI MiniMax H3: kostenloser Zugriff nur begrenzt, mit 360p und maximal 5 Sekunden. Die Tarifseite nennt für H3 30 Credits je 5 Sekunden bzw. 50 Credits je 10 Sekunden, sofern der gewählte Tarif diese Länge unterstützt. Die aktuell gelisteten Tarife: Ultra USD 4,99 monatlich oder USD 2,99 pro Monat bei Jahresabrechnung; Ultra Pro USD 9,99 monatlich oder USD 5,99 pro Monat bei Jahresabrechnung; Ultra Max USD 19,99 monatlich oder USD 11,99 pro Monat bei Jahresabrechnung.
 - There’s An AI For That: Verzeichnis zur Suche nach weiteren KI-Tools, kein eigener Generator.
 
 Prompts und hochgeladene Medien können an externe Anbieter übertragen werden. JARVIS löst über diese Links keine Käufe, API-Aufrufe oder Abos aus.
 
 ## 2. Weiterhin offene Punkte
 
-### Echte Geräteabnahme auf dem Samsung S25
+### Echte Geräteabnahme auf dem Samsung S25 und Lenovo-Tablet
 
 Ein grüner CI-Build beweist die Kompilierbarkeit, aber nicht die korrekte Laufzeit auf dem echten Gerät. Die unten aufgeführten Tests bleiben offen, bis sie auf dem Samsung S25 durchgeführt und dokumentiert wurden.
 
@@ -148,26 +148,27 @@ Der Scanner prüft ausgewählte Ziele (Gateway, eigenes Gerät, ARP-Einträge un
 Nach einem erfolgreichen CI-Build sind mindestens folgende Punkte auf den echten Geräten zu prüfen und zu protokollieren:
 
 1. Preview-APK parallel zur vorhandenen App installieren; prüfen, dass Paket und lokale Daten der bestehenden Installation unberührt bleiben.
-2. Auf dem Galaxy S25 das E4B-Profil, multimodale GPU-Verarbeitung und CPU-Fallback testen; auf dem Lenovo-Tablet mit 4 GB RAM die automatische Auswahl von SmolLM2 360M bestätigen.
-3. Auf dem Lenovo-Tablet RAM-Verbrauch, Temperatur, Akku, UI-Reaktionszeit und App-Stabilität während mehrerer Chat-Runden prüfen. Bild-/Audioanfragen müssen beim Text-only-Modell klar abgewiesen werden.
-2. Erststart, Upgrade und automatische Migration der bisherigen Zugangsdaten.
-3. App-Neustart und erneutes Lesen/Speichern der getrennten API-Keys für mehrere Cloud-Anbieter.
-4. Lokalen Gemma-Download, Fortsetzen nach Unterbrechung, Prüfsummenprüfung, Modell-Start und Speicherfreigabe testen.
-5. Lokalen Textchat ohne Internetverbindung testen.
-6. „Jarvis Eye“ mit Kamera-Bild im On-device-Modus und ohne Internet testen; Berechtigung und Android-Datenschutzanzeige kontrollieren.
-7. GPU-Initialisierung und CPU-Fallback, Speicherverbrauch, Temperatur und Antwortzeiten beobachten.
-8. Audio-Clip-Schnittstelle mit einer bereitgestellten Testdatei prüfen. Mikrofon-Aufnahme bleibt bis zur Implementierung des Aufnahme-Workflows ausgenommen.
-9. Kostenkarten, Free-Tier-Hinweise, getrennte API-Schlüssel und Sperre kostenpflichtiger Anfragen prüfen, ohne kostenpflichtige Anfragen versehentlich auszulösen.
-10. Telegram: fremde Chat-ID wird ignoriert; nur explizit freigegebene Chat-ID kann steuern.
-11. Riskante Aktionen: Dialog erscheint; Abbrechen verhindert die Aktion; bei Hintergrundbetrieb wird nicht ohne Zustimmung ausgeführt.
-12. Kamera/Sentry: Android-Kameraberechtigung, System-Datenschutzanzeige, Fotoaufnahme, Telegram-Ziel und Lifecycle prüfen.
-13. Display aus, Doze, Energiesparmodus, Mikrofon, Sprachausgabe, Accessibility und Overlay real testen.
-14. Netzwerkscan im eigenen WLAN sowie dessen Fehlerfälle kontrollieren.
+2. Auf dem Galaxy S25 das E4B-Profil, multimodale GPU-Verarbeitung und CPU-Fallback testen.
+3. Auf dem Lenovo-Tablet mit 4 GB RAM die automatische Auswahl von SmolLM2 360M bestätigen und prüfen, dass E2B/E4B im Menü als inkompatibel gesperrt sind.
+4. Auf dem Lenovo-Tablet RAM-Verbrauch, Temperatur, Akku, UI-Reaktionszeit und App-Stabilität während mehrerer Chat-Runden prüfen. Bild-/Audioanfragen müssen beim Text-only-Modell klar abgewiesen werden.
+5. Erststart, Upgrade und automatische Migration der bisherigen Zugangsdaten prüfen.
+6. App-Neustart und erneutes Lesen/Speichern der getrennten API-Keys für mehrere Cloud-Anbieter prüfen.
+7. Modell-Download, Fortsetzen nach Unterbrechung, Prüfsummenprüfung, Modell-Start und Speicherfreigabe testen.
+8. Lokalen Textchat auf beiden Geräten ohne Internetverbindung testen.
+9. „Jarvis Eye“ mit Kamera-Bild im On-device-Modus auf dem S25 und ohne Internet testen; Berechtigung und Android-Datenschutzanzeige kontrollieren.
+10. GPU-Initialisierung und CPU-Fallback, Speicherverbrauch, Temperatur und Antwortzeiten auf dem S25 beobachten.
+11. Audio-Clip-Schnittstelle mit einer bereitgestellten Testdatei prüfen. Eine eigene Mikrofon-Aufnahmeoberfläche ist noch nicht implementiert.
+12. Kostenkarten, Free-Tier-Hinweise, getrennte API-Schlüssel und Sperre kostenpflichtiger Anfragen prüfen, ohne kostenpflichtige Anfragen versehentlich auszulösen.
+13. Telegram: fremde Chat-ID wird ignoriert; nur explizit freigegebene Chat-ID kann steuern.
+14. Riskante Aktionen: Dialog erscheint; Abbrechen verhindert die Aktion; bei Hintergrundbetrieb wird nicht ohne Zustimmung ausgeführt.
+15. Kamera/Sentry: Android-Kameraberechtigung, System-Datenschutzanzeige, Fotoaufnahme, Telegram-Ziel und Lifecycle prüfen.
+16. Display aus, Doze, Energiesparmodus, Mikrofon, Sprachausgabe, Accessibility und Overlay real testen.
+17. Netzwerkscan im eigenen WLAN sowie dessen Fehlerfälle kontrollieren.
 
 ## 4. CI- und APK-Status
 
-Der jüngste vollständig ausgewertete Lauf vor der multimodalen Aktualisierung hat Abhängigkeitsauflösung, statische Analyse und automatisierte Tests bestanden. Der APK-Build war beim letzten Abruf noch in Arbeit. Für den neueren multimodalen Commit wurde ein eigener CI-Lauf angelegt; dessen Ergebnis muss separat geprüft werden.
+Die Geräteprofil- und Mediengenerator-Änderungen werden in PR #8 geprüft. Der PR muss für den neuesten Commit Abhängigkeitsauflösung, statische Analyse, automatisierte Tests, universellen Android-APK-Build und die abschließende Qualitätsschranke erfolgreich bestehen.
 
-Eine APK aus einem älteren Lauf ist nicht als aktuelle multimodale Version zu behandeln. Erst ein erfolgreicher Build des neuesten Commits darf als aktuelle Preview ausgeliefert werden.
+Eine APK aus einem älteren Commit ist nicht als aktuelle Geräteprofil-Version zu behandeln. Erst ein erfolgreicher Build des neuesten Commits darf als aktuelle Preview ausgeliefert werden.
 
-**Wichtig:** Ein erfolgreicher CI-Build ersetzt weder die Geräteabnahme noch die Prüfung der Android-Berechtigungen und der Hintergrundfunktionen.
+**Wichtig:** Ein erfolgreicher CI-Build beweist die Kompilierbarkeit. Er ersetzt weder die Geräteabnahme noch die Prüfung der Android-Berechtigungen, Speicherlast, Temperatur und Hintergrundfunktionen.
