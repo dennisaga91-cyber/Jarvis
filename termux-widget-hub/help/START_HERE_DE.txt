@@ -64,6 +64,11 @@ JARVIS HUB - JARVIS Dev
   Das Schlüsselbund-Passwort wird verdeckt abgefragt. Dieser Modus ist für
   lesende Prüfung gedacht, nicht für Codeänderungen.
 
+JARVIS HUB - JARVIS App
+  Öffnet die installierte JARVIS-Android-App. Der Hub erkennt übliche
+  Paketnamen mit "jarvis" bzw. "privateagent". Falls mehrere Treffer
+  erscheinen, JARVIS_PACKAGE in config.sh setzen.
+
 JARVIS HUB - Blender
   Sucht einen bereits vorhandenen Shortcut, dessen Dateiname "blender"
   enthält, und führt ihn aus. Alternativ kann BLENDER_SCRIPT in der
@@ -98,6 +103,7 @@ Beispiel für eine lokale HTML-Datei:
   DSA_HUB_HTML="$HOME/storage/shared/Download/DSA_Hub_3.3.8_index.html"
 
 Beispiel für installierte Android-Apps:
+  JARVIS_PACKAGE="dein.tatsaechlicher.jarvis.package.name"
   MEDIAFORGE_PACKAGE="dein.tatsaechlicher.package.name"
   BUCHWERKSTATT_PACKAGE="de.buchwerkstatt.offline"
   SYNAPSE_PACKAGE="dein.tatsaechlicher.synapse.package.name"
