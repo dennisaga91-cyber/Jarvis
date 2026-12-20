@@ -14,6 +14,16 @@ These rules apply to every coding agent working in this repository, including Gi
 - The local model is downloaded separately into app-private storage. It is not bundled into the APK.
 - Cloud AI providers are optional. Paid API requests require explicit provider-specific consent.
 
+## Technology evaluation and multiple local runtimes
+
+- A previous technology choice is a hypothesis to re-check, not an immutable requirement. When a relevant alternative appears, research current official documentation and compare quality, functionality, model support, Android integration, security, cost, maintenance, and device performance before recommending or changing the architecture.
+- Do not equate an LLM model with its inference runtime or hardware backend. Keep model choice, runtime choice, and CPU/GPU/NPU selection separate.
+- Multiple free/open-source runtimes may be integrated side by side when practical. Never claim a runtime is selectable or functional until its real adapter, model artifact, downloads, validation, and device path exist.
+- Model artifacts are runtime-specific unless official documentation explicitly guarantees compatibility. Keep each runtime's model files, revisions, metadata, and checksums separate.
+- Never replace or delete an existing working runtime just because a new candidate is added. Preserve user choice and downloaded models.
+- Runtime comparison must include output quality and functional capabilities, not only tokens/second or memory. Use the same prompts and comparable model revisions/settings, document quantization differences, and distinguish measured results from assumptions.
+- A model may propose an action/tool call, but the JARVIS application remains responsible for authorization and visible confirmation. Never allow a runtime integration to bypass existing safety gates or silently route local prompts/media to a cloud provider.
+
 ## Workflow: keep the collaboration short
 
 1. Work on one clearly scoped task at a time.
