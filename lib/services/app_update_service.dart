@@ -223,26 +223,48 @@ class JarvisUpdateService {
         'APK-Download fehlgeschlagen (HTTP ${streamed.statusCode}).',
       );
     }
+    const maximumApkBytes = 512 * 1024 * 1024;
     final contentLength = streamed.contentLength;
-    if (contentLength != null && contentLength > 1024 * 1024 * 1024) {
+    if (contentLength != null && contentLength > maximumApkBytes) {
       throw const JarvisUpdateException(
-        'Die Update-APK ist größer als 1 GB. Download wurde abgebrochen.',
+        'Die Update-APK überschreitet 512 MiB. Download wurde abgebrochen.',
       );
     }
 
     final sink = apkFile.openWrite();
+    var downloadedBytes = 0;
     try {
-      await streamed.stream
-          .timeout(const Duration(minutes: 3))
-          .pipe(sink);
+      await for (final chunk in streamed.stream.timeout(
+        const Duration(minutes: 3),
+      )) {
+        downloadedBytes += chunk.length;
+        if (downloadedBytes > maximumApkBytes) {
+          throw const JarvisUpdateException(
+            'Die Update-APK überschreitet 512 MiB. Download wurde abgebrochen.',
+          );
+        }
+        sink.add(chunk);
+      }
+      await sink.flush();
+      if (contentLength != null && downloadedBytes != contentLength) {
+        throw const JarvisUpdateException(
+          'Der APK-Download wurde unvollständig übertragen.',
+        );
+      }
     } catch (_) {
       await sink.close();
       if (await apkFile.exists()) await apkFile.delete();
       rethrow;
     }
+    await sink.close();
 
-    if (!await apkFile.exists() || await apkFile.length() == 0) {
-      throw const JarvisUpdateException('Die heruntergeladene APK ist leer.');
+    if (downloadedBytes <= 0 ||
+        !await apkFile.exists() ||
+        await apkFile.length() != downloadedBytes) {
+      if (await apkFile.exists()) await apkFile.delete();
+      throw const JarvisUpdateException(
+        'Die heruntergeladene APK ist leer oder unvollständig.',
+      );
     }
 
     final actualSha256 =
