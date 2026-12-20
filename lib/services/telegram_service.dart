@@ -13,12 +13,13 @@ import 'settings_service.dart';
 /// bot senders are deliberately rejected, even if a chat ID is allowlisted.
 @visibleForTesting
 bool telegramMessageCanControlDevice({
-  required Map message,
+  required Map<String, dynamic> message,
   required List<String> allowedChatIds,
 }) {
   final chat = message['chat'];
   final sender = message['from'];
-  if (chat is! Map || sender is! Map) return false;
+  if (chat is! Map<String, dynamic> ||
+      sender is! Map<String, dynamic>) return false;
   if (chat['type'] != 'private' || sender['is_bot'] == true) {
     return false;
   }
@@ -116,16 +117,16 @@ class TelegramService extends ChangeNotifier {
   }
 
   Future<void> _handleUpdate(dynamic update) async {
-    if (update is! Map) return;
+    if (update is! Map<String, dynamic>) return;
     final updateId = update['update_id'];
     if (updateId is int) {
       await SettingsService.instance.setTelegramUpdateOffset(updateId + 1);
     }
 
     final message = update['message'];
-    if (message is! Map) return;
+    if (message is! Map<String, dynamic>) return;
     final chat = message['chat'];
-    final chatId = chat is Map ? '${chat['id']}' : null;
+    final chatId = chat is Map<String, dynamic> ? '${chat['id']}' : null;
     final text = message['text'];
     if (chatId == null || text is! String || text.trim().isEmpty) return;
 
