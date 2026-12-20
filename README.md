@@ -27,6 +27,18 @@
 
 ## 🌟 System Overview
 
+## Device-aware local AI profiles
+
+Jarvis selects its local model using Android's reported physical RAM:
+
+- **4–6 GB RAM tablets:** SmolLM2 360M, about 374 MB, Apache-2.0, text-only, CPU with two threads. This is the intended compact profile for 4 GB devices.
+- **6–9 GB RAM:** Gemma 4 E2B for balanced text, image and audio capabilities.
+- **9 GB RAM and above:** Gemma 4 E4B for the strongest local multimodal profile.
+
+The app does not download any model automatically. Each model is still selected and downloaded in Settings after its size and storage requirement are shown. Models above the device's RAM profile are blocked from new selection/downloads. Already downloaded model files are preserved when switching profiles.
+
+The compact SmolLM2 profile is deliberately text-only; local image/audio inference requires Gemma 4 E2B/E4B. Its smaller model size is intended to reduce memory pressure; actual performance and temperature must still be measured on each target device.
+
 ## Built-in on-device AI (Android)
 
 Jarvis includes an app-managed local language model using Google's LiteRT-LM Android runtime. Open **Settings → AI Intelligence Engine → On-device AI** to choose **Gemma 4 E4B** (the default, stronger model) or **Gemma 4 E2B** (the smaller fallback). Start the download from that screen. The selected model is downloaded separately from the APK into app-private storage and checked against a pinned SHA-256 hash before activation.
