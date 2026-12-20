@@ -7,16 +7,10 @@ import 'package:http/http.dart' as http;
 import '../models/task_history_entry.dart';
 import 'settings_service.dart';
 
-/// Remote control through a Telegram bot.
-///
-/// Long-polls `getUpdates` in the background while enabled. Incoming text
-/// messages from authorized chats are executed as agent tasks; status
-/// updates and screenshots are sent back to the chat.
 /// Validates a Telegram message before it is allowed to control the device.
 ///
-/// Telegram private chats use the user's ID as the chat ID. Group chats have
-/// a different chat ID and are deliberately rejected, even when accidentally
-/// added to the legacy chat allowlist.
+/// Telegram private chats use the user's ID as the chat ID. Group chats and
+/// bot senders are deliberately rejected, even if a chat ID is allowlisted.
 @visibleForTesting
 bool telegramMessageCanControlDevice({
   required Map message,
@@ -25,7 +19,9 @@ bool telegramMessageCanControlDevice({
   final chat = message['chat'];
   final sender = message['from'];
   if (chat is! Map || sender is! Map) return false;
-  if (chat['type'] != 'private') return false;
+  if (chat['type'] != 'private' || sender['is_bot'] == true) {
+    return false;
+  }
 
   final chatIdValue = chat['id'];
   final senderIdValue = sender['id'];
@@ -38,9 +34,12 @@ bool telegramMessageCanControlDevice({
   return allowedChatIds.any((allowedId) => allowedId.trim() == chatId);
 }
 
+/// Remote control through a Telegram bot.
 ///
-/// Only allowlisted private chats whose sender ID matches the private chat ID
-/// may control the device. Group chats and unknown senders are always ignored.
+/// Long-polls `getUpdates` in the background while enabled. Incoming text
+/// messages from authorized private chats are executed as agent tasks; status
+/// updates and screenshots are sent back to the chat. The sender must match
+/// the private chat ID and be present in the explicit allowlist.
 class TelegramService extends ChangeNotifier {
   TelegramService._();
   static final TelegramService instance = TelegramService._();
