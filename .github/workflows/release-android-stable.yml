@@ -1,0 +1,162 @@
+name: JARVIS Stable Android Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: jarvis-stable-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Verify, sign and publish stable APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Require tag from master
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin master
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" "origin/master"; then
+            echo "Stable releases may only be created from a commit already contained in master."
+            exit 1
+          fi
+
+      - name: Install JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install stable Flutter
+        uses: subosito/flutter-action@v2.23.0
+        with:
+          channel: stable
+          cache: true
+
+      - name: Verify release version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION_LINE="$(awk '/^version:/ {print $2; exit}' pubspec.yaml)"
+          VERSION_NAME="${VERSION_LINE%%+*}"
+          VERSION_CODE="${VERSION_LINE##*+}"
+          [[ "$VERSION_NAME" != "$VERSION_LINE" ]]
+          [[ "$VERSION_CODE" =~ ^[0-9]+$ ]]
+          [[ "$GITHUB_REF_NAME" == "v$VERSION_NAME" ]] || {
+            echo "Tag $GITHUB_REF_NAME must match pubspec version v$VERSION_NAME."
+            exit 1
+          }
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          flutter --version
+          dart --version
+          java -version
+
+      - name: Restore permanent JARVIS signing key
+        env:
+          JARVIS_RELEASE_KEYSTORE_BASE64: ${{ secrets.JARVIS_RELEASE_KEYSTORE_BASE64 }}
+          JARVIS_RELEASE_STORE_PASSWORD: ${{ secrets.JARVIS_RELEASE_STORE_PASSWORD }}
+          JARVIS_RELEASE_KEY_ALIAS: ${{ secrets.JARVIS_RELEASE_KEY_ALIAS }}
+          JARVIS_RELEASE_KEY_PASSWORD: ${{ secrets.JARVIS_RELEASE_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in \
+            JARVIS_RELEASE_KEYSTORE_BASE64 \
+            JARVIS_RELEASE_STORE_PASSWORD \
+            JARVIS_RELEASE_KEY_ALIAS \
+            JARVIS_RELEASE_KEY_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "Required GitHub Actions secret is missing: $name"
+              exit 1
+            fi
+          done
+          printf '%s' "$JARVIS_RELEASE_KEYSTORE_BASE64" | base64 --decode > android/jarvis-release.jks
+          test -s android/jarvis-release.jks
+          chmod 600 android/jarvis-release.jks
+          {
+            printf 'storeFile=jarvis-release.jks\n'
+            printf 'storePassword=%s\n' "$JARVIS_RELEASE_STORE_PASSWORD"
+            printf 'keyAlias=%s\n' "$JARVIS_RELEASE_KEY_ALIAS"
+            printf 'keyPassword=%s\n' "$JARVIS_RELEASE_KEY_PASSWORD"
+          } > android/key.properties
+          chmod 600 android/key.properties
+
+      - name: Resolve locked dependencies
+        run: flutter pub get
+
+      - name: Run Flutter static analysis
+        run: flutter analyze --no-pub --no-fatal-infos
+
+      - name: Run automated tests
+        run: flutter test --no-pub
+
+      - name: Build signed stable APK
+        run: |
+          flutter build apk \
+            --flavor stable \
+            --release \
+            --build-name "${{ steps.version.outputs.version_name }}" \
+            --build-number "${{ steps.version.outputs.version_code }}" \
+            --no-pub
+
+      - name: Prepare release APK and update manifest
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_SOURCE="build/app/outputs/flutter-apk/app-stable-release.apk"
+          APK_NAME="Jarvis-${VERSION_NAME}.apk"
+          test -s "$APK_SOURCE"
+          cp "$APK_SOURCE" "$APK_NAME"
+          APK_SHA256="$(sha256sum "$APK_NAME" | awk '{print $1}')"
+          printf '%s  %s\n' "$APK_SHA256" "$APK_NAME" > SHA256SUMS
+          export APK_NAME APK_SHA256 VERSION_NAME VERSION_CODE
+          python3 - <<'PY'
+          import json, os
+          manifest = {
+              "packageName": "com.privateagent.private_agent",
+              "versionName": os.environ["VERSION_NAME"],
+              "versionCode": int(os.environ["VERSION_CODE"]),
+              "apkAssetName": os.environ["APK_NAME"],
+              "sha256": os.environ["APK_SHA256"],
+              "releaseNotes": "Siehe GitHub Release-Beschreibung."
+          }
+          with open("jarvis-update.json", "w", encoding="utf-8") as file:
+              json.dump(manifest, file, ensure_ascii=False, indent=2)
+              file.write("\n")
+          PY
+          cat jarvis-update.json
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "Jarvis-${{ steps.version.outputs.version_name }}.apk#JARVIS Android APK" \
+            jarvis-update.json \
+            SHA256SUMS \
+            --title "JARVIS ${{ steps.version.outputs.version_name }}" \
+            --generate-notes
+
+      - name: Remove signing material from runner
+        if: always()
+        shell: bash
+        run: |
+          rm -f android/jarvis-release.jks android/key.properties
