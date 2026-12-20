@@ -55,6 +55,19 @@ void main() {
       );
     });
 
+    test('rejects bot senders in private chats', () {
+      expect(
+        telegramMessageCanControlDevice(
+          message: <String, Object?>{
+            'chat': <String, Object?>{'id': 12345, 'type': 'private'},
+            'from': <String, Object?>{'id': 12345, 'is_bot': true},
+          },
+          allowedChatIds: <String>['12345'],
+        ),
+        isFalse,
+      );
+    });
+
     test('rejects messages without sender identity', () {
       expect(
         telegramMessageCanControlDevice(
