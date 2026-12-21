@@ -397,6 +397,8 @@ class VoiceService with WidgetsBindingObserver {
         .trim();
   }
 
+  int _speakGeneration = 0;
+
   Future<void> speak(String text) async {
     final clean = sanitizeForSpeech(text);
     if (clean.isEmpty) return;
@@ -408,6 +410,7 @@ class VoiceService with WidgetsBindingObserver {
     }
 
     await stopSpeaking();
+    final generation = _speakGeneration;
     isSpeaking.value = true;
 
     try {
@@ -415,6 +418,7 @@ class VoiceService with WidgetsBindingObserver {
       if (SettingsService.instance.useNeuralVoice) {
         try {
           final played = await EdgeTtsService.instance.speak(clean);
+          if (generation != _speakGeneration) return;
           if (played) {
             return;
           }
@@ -423,9 +427,11 @@ class VoiceService with WidgetsBindingObserver {
         }
       }
 
-      // 2. Fall back to local FlutterTts (offline safe)
+      if (generation != _speakGeneration) return;
+
+      // 2. Fall back to local FlutterTts. German stays German; no English fallback.
       await initTts();
-      if (!_ttsReady) {
+      if (!_ttsReady || generation != _speakGeneration) {
         return;
       }
       try {
@@ -438,11 +444,14 @@ class VoiceService with WidgetsBindingObserver {
         _speakCompleter = null;
       }
     } finally {
-      isSpeaking.value = false;
+      if (generation == _speakGeneration) {
+        isSpeaking.value = false;
+      }
     }
   }
 
   Future<void> stopSpeaking() async {
+    _speakGeneration++;
     try {
       await EdgeTtsService.instance.stop();
       await _tts.stop();

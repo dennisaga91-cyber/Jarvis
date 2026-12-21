@@ -298,6 +298,76 @@ class TaskExecutor extends ChangeNotifier {
   // Main loop
   // ------------------------------------------------------------------
 
+  /// Plain questions and greetings must not enter the device planner.
+  static bool isConversationalTurn(String goal) {
+    final lower = goal.trim().toLowerCase();
+    if (lower.isEmpty) return false;
+    const actionHints = [
+      'öffne',
+      'oeffne',
+      'open ',
+      'tippe',
+      'klick',
+      'install',
+      'sende',
+      'send ',
+      'schalte',
+      'starte die app',
+      'geh zu',
+      'navigiere',
+    ];
+    if (actionHints.any(lower.contains)) return false;
+    if (lower.endsWith('?')) return true;
+    const starters = [
+      'wer ',
+      'was ',
+      'wie ',
+      'warum',
+      'wieso',
+      'weshalb',
+      'wann ',
+      'wo ',
+      'welche',
+      'hallo',
+      'hi ',
+      'hey ',
+      'guten morgen',
+      'guten tag',
+      'guten abend',
+      'danke',
+      'erzähl',
+      'erzaehl',
+      'erklär',
+      'erklaer',
+    ];
+    return starters.any(
+      (starter) => lower == starter.trim() || lower.startsWith(starter),
+    );
+  }
+
+  Future<void> _answerConversationalTurn(String goal) async {
+    state = ExecutorState.running;
+    currentGoal = goal;
+    step = 0;
+    logs.clear();
+    _log(ChatMessage.user(goal));
+    notifyListeners();
+    try {
+      final reply = await _ai.chat(message: goal);
+      _log(ChatMessage.agent(reply));
+    } on AiException catch (error) {
+      _log(ChatMessage.error(error.message));
+    } on PlatformException catch (error) {
+      _log(ChatMessage.error(AiService.messageForPlatformException(error)));
+    } catch (error) {
+      _log(ChatMessage.error('Die Antwort ist fehlgeschlagen: $error'));
+    } finally {
+      state = ExecutorState.idle;
+      currentGoal = null;
+      notifyListeners();
+    }
+  }
+
   /// Executes [goal]. When [telegramChatId] is set, completion (with a
   /// screenshot) is reported back through [onTaskFinished].
   Future<TaskStatus> executeTask(String goal, {String? telegramChatId}) async {
@@ -312,6 +382,11 @@ class TaskExecutor extends ChangeNotifier {
       return TaskStatus.failed;
     }
     final settings = SettingsService.instance;
+
+    if (isConversationalTurn(goal)) {
+      await _answerConversationalTurn(goal);
+      return TaskStatus.success;
+    }
 
     state = ExecutorState.running;
     currentGoal = goal;
@@ -378,15 +453,16 @@ class TaskExecutor extends ChangeNotifier {
 
           _log(
             ChatMessage.system(
-              'Skill replay failed — falling back to AI planning.',
+              'Skill replay failed. One planning attempt follows; a second replay will not start.',
             ),
           );
           await _skills.markReplayOutcome(skill.id, success: false);
           _usedSkillReplay = false;
+          step = 0;
         }
       }
 
-      // 3. AI loop.
+      // 3. AI loop. A failed skill gets only this one planning pass.
       status = await _aiLoop(goal, settings);
       return status;
     } on PlatformException catch (e) {

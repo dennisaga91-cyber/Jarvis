@@ -45,6 +45,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _onDeviceSelectedModelId = 'gemma4_e4b';
   String _onDeviceDeviceProfile = '';
   String _onDeviceRecommendedModelId = '';
+  int? _onDeviceAvailMemMb;
+  int? _onDeviceRequiredAvailMemMb;
+  bool _onDeviceFreeRamFits = true;
   List<Map<String, dynamic>> _onDeviceModels = [];
   int _onDeviceDownloadedBytes = 0;
   int _onDeviceTotalBytes = -1;
@@ -168,6 +171,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             status['selectedModelId']?.toString() ?? _onDeviceSelectedModelId;
         _onDeviceDeviceProfile = status['deviceProfileName']?.toString() ?? '';
         _onDeviceRecommendedModelId = status['recommendedModelId']?.toString() ?? '';
+        _onDeviceAvailMemMb = (status['availMemMb'] as num?)?.toInt();
+        _onDeviceRequiredAvailMemMb = (status['requiredAvailMemMb'] as num?)?.toInt();
+        _onDeviceFreeRamFits = status['freeRamFitsSelectedModel'] != false;
         final rawModels = status['modelOptions'];
         if (rawModels is List) {
           _onDeviceModels = rawModels
@@ -1156,7 +1162,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               padding: const EdgeInsets.only(bottom: 8),
               child: Text(
                 'Erkanntes Geräteprofil: $_onDeviceDeviceProfile. '
-                'Empfohlenes Modell: $_onDeviceRecommendedModelId.',
+                'Empfohlenes Modell: $_onDeviceRecommendedModelId. '
+                'Frei: ${_onDeviceAvailMemMb ?? '–'} MB. '
+                'Zum Laden nötig: ${_onDeviceRequiredAvailMemMb ?? '–'} MB.'
+                '${_onDeviceFreeRamFits ? '' : ' Der freie RAM reicht gerade nicht. Das Geräteprofil allein startet das Modell nicht.'}',
                 style: TextStyle(
                   fontSize: 11.5,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -1212,7 +1221,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 8),
           Text(
             '$selectedModelDescription. Download: $selectedModelSize. '
-            'Keep at least ${(requiredFreeBytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GiB free. '
+            'Download braucht mindestens ${(requiredFreeBytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GiB freien Speicher. '
+            'Das Geräteprofil allein reicht nicht: Laden braucht den aktuell freien RAM, nicht nur den gesamten Gerätespeicher. '
             'After installation, model replies run locally; web tools still need internet. '
             'No API key or Ollama app is required.',
             style: const TextStyle(fontSize: 11.5, color: Colors.amber),

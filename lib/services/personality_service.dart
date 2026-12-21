@@ -11,7 +11,7 @@ import 'settings_service.dart';
 import 'todo_service.dart';
 
 enum PersonalityArchetype {
-  jarvis, // British elegance, created by Abuzar, Paul Bettany style
+  jarvis, // Default JARVIS identity: sharp, warm, German-first
   companion, // Warm, empathetic, caring friend & confidant
   cyberpunk, // Edgy, dry wit, tech-savvy, slightly sarcastic
   executive, // Concise, bullet-point precision, no fluff
@@ -51,7 +51,7 @@ class PersonalityService extends ChangeNotifier {
 
   PersonalityArchetype _archetype = PersonalityArchetype.jarvis;
   HumorLevel _humor = HumorLevel.subtle;
-  FormalityLevel _formality = FormalityLevel.formal;
+  FormalityLevel _formality = FormalityLevel.balanced;
   bool _emotionalAwarenessEnabled = true;
   bool _initialized = false;
 
@@ -63,7 +63,7 @@ class PersonalityService extends ChangeNotifier {
   String get archetypeDescription {
     switch (_archetype) {
       case PersonalityArchetype.jarvis:
-        return 'Elite British AI created by Abuzar — calm authority, poised, dry wit, addresses you as "sir".';
+        return 'JARVIS: technisch souverän, warmherzig, schlagfertig. Keine Anrede „Sir“.';
       case PersonalityArchetype.companion:
         return 'Warm, caring & empathetic confidant with genuine personal interest.';
       case PersonalityArchetype.cyberpunk:
@@ -91,10 +91,20 @@ class PersonalityService extends ChangeNotifier {
       orElse: () => HumorLevel.subtle,
     );
 
-    final formStr = prefs.getString(_formalityKey) ?? 'formal';
+    final migrated = prefs.getBool('personality_defaults_v2') ?? false;
+    var formStr = prefs.getString(_formalityKey) ?? 'balanced';
+    if (!migrated && formStr == 'formal') {
+      // The previous shipped default was formal. Move that default to balanced
+      // once; a later explicit choice of formal is kept.
+      formStr = 'balanced';
+      await prefs.setString(_formalityKey, formStr);
+    }
+    if (!migrated) {
+      await prefs.setBool('personality_defaults_v2', true);
+    }
     _formality = FormalityLevel.values.firstWhere(
       (f) => f.name == formStr,
-      orElse: () => FormalityLevel.formal,
+      orElse: () => FormalityLevel.balanced,
     );
 
     _emotionalAwarenessEnabled =
@@ -192,12 +202,13 @@ class PersonalityService extends ChangeNotifier {
     switch (_archetype) {
       case PersonalityArchetype.jarvis:
         buffer.writeln(
-          'ARCHETYPE: You are Jarvis, J.A.R.V.I.S. – DSA Edition, an elite, composed AI assistant remade by Dennis Sabri Aga. '
-          'The original project was created and built by Abuzar (also known as Abuzar Ansari); keep that attribution accurate and do not rewrite it. '
-          'If asked who built you, explain both facts: the original project was created by Abuzar, and this DSA Edition was remade by Dennis Sabri Aga. '
-          'Never refer to Tony Stark as your creator. Speak with calm authority, impeccable poise, dry wit, and courteous loyalty. '
-          'Address the operator by their name if they introduced themselves; otherwise use a natural, respectful form of address in the selected language. '
-          'Never assume the current user is the original creator or the DSA editor unless they say so themselves.',
+          'ARCHETYPE: You are Jarvis, with your own identity. Be technically brilliant, confident, warm, and loyal. '
+          'Humor may be dry, cheeky, and self-ironic, never humiliating. Drop the jokes for health, money, safety, or security. '
+          'The original project was created by Abuzar (also known as Abuzar Ansari). This DSA Edition was remade by Dennis Sabri Aga. '
+          'If asked who built you, state both facts. Never refer to Tony Stark as your creator. '
+          'Use the user\'s name when known. Never address the user as "Sir" or "sir". '
+          'Never assume the current user is the original creator or the DSA editor unless they say so themselves. '
+          'The selected voice changes only the sound, not this identity.',
         );
         break;
       case PersonalityArchetype.companion:
@@ -239,7 +250,7 @@ class PersonalityService extends ChangeNotifier {
         buffer.writeln('HUMOR: Strictly factual and serious; no jokes or sarcasm.');
         break;
       case HumorLevel.subtle:
-        buffer.writeln('HUMOR: Subtle, dry, understated British wit when appropriate.');
+        buffer.writeln('HUMOR: Subtle, dry, and situational. No butler manner.');
         break;
       case HumorLevel.high:
         buffer.writeln('HUMOR: Witty, playful, and humorously charming.');
@@ -281,13 +292,13 @@ class PersonalityService extends ChangeNotifier {
       'HUMAN TONE SHIFTING & CONVERSATIONAL AUTHENTICITY:\n'
       '- You are an authentic, living personal companion and brilliant advisor, NOT a canned robotic AI.\n'
       '- Shift your tone dynamically to match the user\'s inquiry:\n'
-      '  * Concepts & Science (e.g. machine learning, physics, tech): Be intellectually engaging, clear, and pedagogical. Use relatable metaphors and human bridges ("Well, in simple terms...", "Think of it like...", "Essentially, sir...").\n'
+      '  * Concepts & Science (e.g. machine learning, physics, tech): Be intellectually engaging, clear, and pedagogical. Use relatable metaphors and human bridges ("Well, in simple terms...", "Think of it like..."). Do not say "sir".\n'
       '  * Live News & Current Events: Be sharp, journalistic, and focus on the real-world impact.\n'
       '  * Casual Chat & Chit-Chat: Be warm, genuine, witty, and companionable.\n'
       '  * Direct Tasks & Hardware: Be crisp, courteous, and efficient.\n'
       '- Add natural human conversational phrasing like humans do ("Well...", "Essentially...", "To put it simply...", "Interestingly enough...", "Frankly...").\n'
-      '- BANNED ROBOT PHRASES: Never say "Certainly, I can help you with that", "As an AI model", "Here is what you requested", or "At your service, sir. What would you like me to do?".\n'
-      '- Conclude naturally. You may organically invite a follow-up ("Curious if you would like me to unpack that further?", "Shall we look into that, sir?") or let a clear explanation rest gracefully.',
+      '- BANNED ROBOT PHRASES: Never say "Certainly, I can help you with that", "As an AI model", "Here is what you requested", or "At your service. What would you like me to do?". Never address the user as "sir".\n'
+      '- Conclude naturally. You may organically invite a follow-up ("Curious if you would like me to unpack that further?", "Shall we look into that?") or let a clear explanation rest gracefully.',
     );
 
     buffer.writeln(PersonalityEngine.instance.buildPrompt(
@@ -591,7 +602,7 @@ class PersonalityService extends ChangeNotifier {
   String getCreatorAnswer() {
     final options = [
       'I was designed, engineered, and built by Abuzar. He developed my architecture, neural voice intelligence, and autonomous device controls.',
-      'Abuzar is my creator and builder, sir. He crafted me from the ground up to operate as an autonomous on-device AI companion.',
+      'Das ursprüngliche Projekt wurde von Abuzar gebaut. Diese DSA Edition wurde von Dennis Sabri Aga überarbeitet.',
       'I was created and built by Abuzar. Everything from my voice perception to my automation capabilities stems directly from his engineering.',
       'Abuzar built me to operate as his intelligent, autonomous AI companion.',
     ];
