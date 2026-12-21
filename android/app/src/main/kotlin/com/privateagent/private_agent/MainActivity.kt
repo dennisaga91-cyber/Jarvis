@@ -947,7 +947,7 @@ class MainActivity : FlutterActivity() {
             manager.getHistoricalProcessExitReasons(packageName, 0, 8).map { info ->
                 mapOf(
                     "reason" to info.reason,
-                    "reasonName" to ApplicationExitInfo.reasonCodeToString(info.reason),
+                    "reasonName" to exitReasonName(info.reason),
                     "importance" to info.importance,
                     "pssKb" to info.pss,
                     "rssKb" to info.rss,
@@ -958,6 +958,31 @@ class MainActivity : FlutterActivity() {
         } catch (_: Throwable) {
             emptyList()
         }
+    }
+
+    /**
+     * [ApplicationExitInfo.reasonCodeToString] is a hidden platform method, so the
+     * public reason constants are mapped here. The numeric [ApplicationExitInfo.getReason]
+     * value is still returned beside this name.
+     */
+    private fun exitReasonName(reason: Int): String = when (reason) {
+        ApplicationExitInfo.REASON_EXIT_SELF -> "EXIT_SELF"
+        ApplicationExitInfo.REASON_SIGNALED -> "SIGNALED"
+        ApplicationExitInfo.REASON_LOW_MEMORY -> "LOW_MEMORY"
+        ApplicationExitInfo.REASON_CRASH -> "CRASH"
+        ApplicationExitInfo.REASON_CRASH_NATIVE -> "CRASH_NATIVE"
+        ApplicationExitInfo.REASON_ANR -> "ANR"
+        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "INITIALIZATION_FAILURE"
+        ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "PERMISSION_CHANGE"
+        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "EXCESSIVE_RESOURCE_USAGE"
+        ApplicationExitInfo.REASON_USER_REQUESTED -> "USER_REQUESTED"
+        ApplicationExitInfo.REASON_USER_STOPPED -> "USER_STOPPED"
+        ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "DEPENDENCY_DIED"
+        ApplicationExitInfo.REASON_OTHER -> "OTHER"
+        14 -> "FREEZER"
+        15 -> "PACKAGE_STATE_CHANGE"
+        16 -> "PACKAGE_UPDATED"
+        else -> "UNKNOWN"
     }
 
     private fun redactExitDescription(raw: String?): String? {
