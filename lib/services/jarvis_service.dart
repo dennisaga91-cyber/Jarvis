@@ -57,6 +57,7 @@ import 'todo_service.dart';
 import 'vision_perception_service.dart';
 import 'voice_service.dart';
 import 'workflow_service.dart';
+import '../studio/studio_assistant_bridge.dart';
 
 /// Active operational phase of JARVIS.
 enum JarvisPhase {
@@ -822,6 +823,20 @@ class JarvisService extends ChangeNotifier {
     notifyListeners();
 
     final lower = trimmed.toLowerCase();
+
+    // 0. Studio registry discovery and honest module routing.
+    // Unmatched commands fall through to the existing JARVIS pipeline.
+    final studioHandled = await StudioAssistantBridge.tryHandle(trimmed);
+    if (studioHandled != null) {
+      final reply = studioHandled.reply;
+      _lastJarvisSpeech = reply;
+      _phase = JarvisPhase.speaking;
+      _statusMessage = 'STUDIO // REGISTRY';
+      notifyListeners();
+      await _voice.speak(reply);
+      await _startFollowUpListening();
+      return;
+    }
 
     // 1. Fast cancel / abort check
     if (lower == 'stop' ||

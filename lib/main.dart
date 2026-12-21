@@ -19,6 +19,7 @@ import 'services/settings_service.dart';
 import 'services/task_executor.dart';
 import 'services/telegram_service.dart';
 import 'services/todo_service.dart';
+import 'studio/module_registry.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -34,6 +35,7 @@ Future<void> main() async {
   await HermesEvolutionService.instance.init();
   await CalendarReminderService.instance.init();
   await TodoService.instance.init();
+  ModuleRegistry.instance.ensureDefaultsRegistered();
 
   if (settings.jarvisAlwaysOn) {
     JarvisService.instance.ensureAlwaysOnRunning();

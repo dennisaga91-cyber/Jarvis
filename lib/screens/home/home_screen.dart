@@ -22,6 +22,8 @@ import '../../widgets/liquid_glass_mode_switcher.dart';
 import '../../widgets/status_chip.dart';
 import '../sessions/session_detail_screen.dart';
 import '../settings/settings_screen.dart';
+import '../studio/studio_home_screen.dart';
+import '../../studio/module_registry.dart';
 
 /// Main screen: live task transcript, task input with voice, overlay toggle.
 class HomeScreen extends StatefulWidget {
@@ -51,6 +53,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _executor.addListener(_onExecutorUpdate);
+    SettingsService.instance.addListener(_onSettingsModeChanged);
+    ModuleRegistry.instance.ensureDefaultsRegistered();
     _mode = SettingsService.instance.appMode;
 
     // Connect Google Assistant style wake-word trigger to auto-switch into JARVIS HUD
@@ -93,6 +97,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     WidgetsBinding.instance.removeObserver(this);
     _executor.removeListener(_onExecutorUpdate);
+    SettingsService.instance.removeListener(_onSettingsModeChanged);
     _inputController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -133,6 +138,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _onProactiveUpdate() {
     if (mounted) setState(() {});
+  }
+
+  void _onSettingsModeChanged() {
+    final next = SettingsService.instance.appMode;
+    if (!mounted || next == _mode) return;
+    setState(() => _mode = next);
   }
 
   void _submit(String text) {
@@ -242,6 +253,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Studio Home',
+            icon: Icon(
+              Icons.dashboard_customize_outlined,
+              color: isJarvis ? const Color(0xFF00E5FF) : null,
+            ),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const StudioHomeScreen()),
+            ),
+          ),
           IconButton(
             tooltip: _overlayActive
                 ? 'Hide floating bubble'
@@ -361,6 +382,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               onTap: () {
                 Navigator.of(context).pop();
                 _executor.clearTranscript();
+              },
+            ),
+            const Divider(indent: 12, endIndent: 12),
+            ListTile(
+              leading: const Icon(Icons.dashboard_customize_outlined),
+              title: const Text(
+                'Studio Home',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text(
+                'Modul-Übersicht und Registry',
+                style: TextStyle(fontSize: 11),
+              ),
+              onTap: () {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const StudioHomeScreen()),
+                );
               },
             ),
             const Divider(indent: 12, endIndent: 12),
