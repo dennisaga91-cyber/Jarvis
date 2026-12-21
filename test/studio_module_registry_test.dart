@@ -39,6 +39,36 @@ void main() {
         ModuleStatus.available,
       );
       expect(
+        ModuleRegistry.instance.lookup('jarvis_chat')!.validationState,
+        ValidationState.implementedDeviceTestOpen,
+      );
+      expect(
+        ModuleRegistry.instance.lookup('jarvis_agent')!.validationState,
+        ValidationState.implementedDeviceTestOpen,
+      );
+      expect(
+        ModuleRegistry.instance.lookup('jarvis_audio_tts')!.validationState,
+        ValidationState.implementedDeviceTestOpen,
+      );
+      expect(
+        ModuleRegistry.instance
+            .lookup('jarvis_local_ai_diagnostics')!
+            .validationState,
+        ValidationState.implementedDeviceTestOpen,
+      );
+      expect(
+        ModuleRegistry.instance.lookup('studio_home')!.validationState,
+        ValidationState.widgetTestedLayoutOpen,
+      );
+      expect(
+        ModuleRegistry.instance.lookup('jarvis_chat')!.deviceValidated,
+        isFalse,
+      );
+      expect(
+        ModuleRegistry.instance.lookup('synapse_chronos')!.validationState,
+        ValidationState.planned,
+      );
+      expect(
         ModuleRegistry.instance.lookup('synapse_chronos')!.status,
         ModuleStatus.planned,
       );
@@ -116,10 +146,12 @@ void main() {
 
       for (final module in snapshot.modules) {
         expect(summary, contains(module.name));
-        expect(summary, contains(module.status.germanLabel));
+        expect(summary, contains(module.honestStatusLabel));
       }
-      expect(summary, contains('Verfügbar'));
+      expect(summary, contains('Implementiert · Gerätetest offen'));
+      expect(summary, contains('Widget-getestet · Layouttest offen'));
       expect(summary, contains('Geplant'));
+      expect(summary, isNot(contains('Gerätegeprüft')));
       expect(
         snapshot.availableModules.map((m) => m.id),
         contains('studio_home'),

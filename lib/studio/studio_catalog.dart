@@ -27,6 +27,8 @@ List<StudioModule> buildDayOneStudioCatalog() {
       description:
           'Textunterhaltung mit JARVIS. Antworten laufen über den bestehenden Chat-Pfad.',
       status: ModuleStatus.available,
+      validationState: ValidationState.implementedDeviceTestOpen,
+      deviceValidated: false,
       accessRequirements: deviceLocal,
       routeId: StudioRouteIds.chat,
       aliases: const <String>['chat', 'unterhaltung', 'gespräch'],
@@ -55,6 +57,8 @@ List<StudioModule> buildDayOneStudioCatalog() {
       description:
           'Geräteautomation über den bestehenden JARVIS-Agenten mit sichtbarer Bestätigung.',
       status: ModuleStatus.available,
+      validationState: ValidationState.implementedDeviceTestOpen,
+      deviceValidated: false,
       accessRequirements: const AccessRequirements(
         dataScope: DataScope.deviceLocal,
         confirmationRequired: true,
@@ -90,6 +94,8 @@ List<StudioModule> buildDayOneStudioCatalog() {
       description:
           'Bestehende Sprachausgabe und Spracheinstellungen von JARVIS. Aufnahme bleibt nutzerinitiiert.',
       status: ModuleStatus.available,
+      validationState: ValidationState.implementedDeviceTestOpen,
+      deviceValidated: false,
       accessRequirements: const AccessRequirements(
         dataScope: DataScope.deviceLocal,
         androidPermissions: <String>['microphone'],
@@ -132,6 +138,8 @@ List<StudioModule> buildDayOneStudioCatalog() {
       description:
           'Zeigt Gerätedaten, On-Device-Modellstatus und die bestehende Systemdiagnose.',
       status: ModuleStatus.available,
+      validationState: ValidationState.implementedDeviceTestOpen,
+      deviceValidated: false,
       accessRequirements: deviceLocal,
       routeId: StudioRouteIds.diagnostics,
       aliases: const <String>[
@@ -181,6 +189,8 @@ List<StudioModule> buildDayOneStudioCatalog() {
       description:
           'Zentrale Modul-Übersicht. Zeigt denselben Registry-Stand wie die gesprochene Auskunft.',
       status: ModuleStatus.available,
+      validationState: ValidationState.widgetTestedLayoutOpen,
+      deviceValidated: false,
       accessRequirements: deviceLocal,
       routeId: StudioRouteIds.studioHome,
       aliases: const <String>[
@@ -216,6 +226,8 @@ List<StudioModule> buildDayOneStudioCatalog() {
       description:
           'Persönliche 13-Knoten-Matrix und symbolische Zeitzyklen. Noch nicht in dieser Preview aktiv.',
       status: ModuleStatus.planned,
+      validationState: ValidationState.planned,
+      deviceValidated: false,
       accessRequirements: privateProfile,
       aliases: const <String>[
         'synapse',
@@ -249,6 +261,8 @@ List<StudioModule> buildDayOneStudioCatalog() {
       description:
           'Lokales, freigegebenes Wissenskompendium mit Quellenangaben. Die Suche ist noch nicht aktiv.',
       status: ModuleStatus.planned,
+      validationState: ValidationState.planned,
+      deviceValidated: false,
       accessRequirements: publicApproved,
       aliases: const <String>[
         'kompendium',
@@ -282,6 +296,8 @@ List<StudioModule> buildDayOneStudioCatalog() {
       description:
           'Private Autorenwerkstatt für Manuskripte und Buchprojekte. Noch nicht angebunden.',
       status: ModuleStatus.planned,
+      validationState: ValidationState.planned,
+      deviceValidated: false,
       accessRequirements: privateAuthor,
       aliases: const <String>[
         'dsa hub',
@@ -313,6 +329,8 @@ List<StudioModule> buildDayOneStudioCatalog() {
       description:
           'Lokale Medienbearbeitung. Kamera- und Medienzugriff bleiben gesperrt, bis das Modul aktiv ist.',
       status: ModuleStatus.planned,
+      validationState: ValidationState.planned,
+      deviceValidated: false,
       accessRequirements: mediaAccess,
       aliases: const <String>['mediaforge', 'media forge', 'medien studio'],
       capabilities: const <StudioCapability>[
@@ -340,6 +358,8 @@ List<StudioModule> buildDayOneStudioCatalog() {
       description:
           'Projekt- und Asset-Studio für Soulmonsters. Noch nicht in dieser Preview aktiv.',
       status: ModuleStatus.planned,
+      validationState: ValidationState.planned,
+      deviceValidated: false,
       accessRequirements: privateAuthor,
       aliases: const <String>[
         'soulmonsters',

@@ -15,6 +15,17 @@ enum ModuleStatus {
   error,
 }
 
+/// Honest implementation vs. device-validation state.
+///
+/// This is independent of [ModuleStatus]: a module can be implemented in code
+/// and still be unvalidated on the Galaxy S25.
+enum ValidationState {
+  planned,
+  implementedDeviceTestOpen,
+  widgetTestedLayoutOpen,
+  deviceValidated,
+}
+
 /// Data-scope isolation used by the registry and capability router.
 enum DataScope { publicApproved, privateProfile, privateAuthor, deviceLocal }
 
@@ -45,6 +56,25 @@ extension ModuleStatusLabels on ModuleStatus {
       this == ModuleStatus.available ||
       this == ModuleStatus.preview ||
       this == ModuleStatus.partial;
+}
+
+/// German labels and wire names for [ValidationState].
+extension ValidationStateLabels on ValidationState {
+  String get wireName => switch (this) {
+    ValidationState.planned => 'planned',
+    ValidationState.implementedDeviceTestOpen => 'implemented_device_test_open',
+    ValidationState.widgetTestedLayoutOpen => 'widget_tested_layout_open',
+    ValidationState.deviceValidated => 'device_validated',
+  };
+
+  String get germanLabel => switch (this) {
+    ValidationState.planned => 'Geplant',
+    ValidationState.implementedDeviceTestOpen =>
+      'Implementiert · Gerätetest offen',
+    ValidationState.widgetTestedLayoutOpen =>
+      'Widget-getestet · Layouttest offen',
+    ValidationState.deviceValidated => 'Gerätegeprüft',
+  };
 }
 
 /// Wire names and German labels for [DataScope].
@@ -135,6 +165,8 @@ class StudioModule {
     required this.capabilities,
     required this.status,
     required this.accessRequirements,
+    required this.validationState,
+    this.deviceValidated = false,
     this.aliases = const <String>[],
     this.offline = true,
     this.routeId,
@@ -146,17 +178,24 @@ class StudioModule {
   final List<StudioCapability> capabilities;
   final ModuleStatus status;
   final AccessRequirements accessRequirements;
+  final ValidationState validationState;
+  final bool deviceValidated;
   final List<String> aliases;
   final bool offline;
   final String? routeId;
 
   bool get isExecutable => status.isExecutable;
 
+  /// Badge text shown in Studio Home and spoken discovery.
+  String get honestStatusLabel => validationState.germanLabel;
+
   StudioModule copyWith({
     ModuleStatus? status,
     List<StudioCapability>? capabilities,
     AccessRequirements? accessRequirements,
     String? description,
+    ValidationState? validationState,
+    bool? deviceValidated,
   }) {
     return StudioModule(
       id: id,
@@ -165,6 +204,8 @@ class StudioModule {
       capabilities: capabilities ?? this.capabilities,
       status: status ?? this.status,
       accessRequirements: accessRequirements ?? this.accessRequirements,
+      validationState: validationState ?? this.validationState,
+      deviceValidated: deviceValidated ?? this.deviceValidated,
       aliases: aliases,
       offline: offline,
       routeId: routeId,
@@ -176,6 +217,8 @@ class StudioModule {
     'name': name,
     'description': description,
     'status': status.wireName,
+    'validationState': validationState.wireName,
+    'deviceValidated': deviceValidated,
     'offline': offline,
     'accessRequirements': accessRequirements.toJson(),
     'capabilities': capabilities.map((c) => c.toJson()).toList(),

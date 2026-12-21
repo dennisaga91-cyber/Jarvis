@@ -5,7 +5,6 @@ import 'package:private_agent/screens/settings/settings_screen.dart';
 import 'package:private_agent/screens/studio/studio_home_screen.dart';
 import 'package:private_agent/services/settings_service.dart';
 import 'package:private_agent/studio/module_registry.dart';
-import 'package:private_agent/studio/studio_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/localized_app.dart';
@@ -95,7 +94,7 @@ void main() {
         expect(
           find.descendant(
             of: card,
-            matching: find.text(module.status.germanLabel),
+            matching: find.text(module.honestStatusLabel),
           ),
           findsOneWidget,
         );

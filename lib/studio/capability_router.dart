@@ -94,14 +94,19 @@ class CapabilityRouter {
     'zeig deine funktionen',
     'zeige deine funktionen',
     'liste deine module',
-    'fähigkeiten',
-    'faehigkeiten',
     'what can you do',
     'which modules',
     'what modules',
     'list your capabilities',
     'list modules',
     'your capabilities',
+  ];
+
+  static const _discoveryPrefixes = <String>[
+    'jarvis ',
+    'hey jarvis ',
+    'bitte ',
+    'please ',
   ];
 
   CapabilityResolution resolve(
@@ -219,7 +224,8 @@ class CapabilityRouter {
       requiresConfirmation: confirmation,
       requiredPermissions: permissions,
       spokenGerman:
-          'Ich öffne ${module.name}. ${module.description}$permissionHint$confirmHint',
+          'Ich öffne ${module.name}. Status: ${module.honestStatusLabel}. '
+          '${module.description}$permissionHint$confirmHint',
     );
   }
 
@@ -231,11 +237,36 @@ class CapabilityRouter {
     final buffer = StringBuffer()
       ..writeln('Ich lese meine Funktionen aus der Modul-Registry.')
       ..writeln()
-      ..writeln('Verfügbar:');
-    for (final module in snapshot.modules.where((m) => m.status.isExecutable)) {
+      ..writeln('Implementiert, Gerätetest auf dem Galaxy S25 noch offen:');
+    for (final module in snapshot.modules.where(
+      (m) => m.validationState == ValidationState.implementedDeviceTestOpen,
+    )) {
       buffer.writeln(
-        '• ${module.name} — ${module.status.germanLabel}. ${module.description}',
+        '• ${module.name} — ${module.honestStatusLabel}. ${module.description}',
       );
+    }
+    buffer
+      ..writeln()
+      ..writeln('Unit-/Widget-getestet, On-Device-Layoutprüfung noch offen:');
+    for (final module in snapshot.modules.where(
+      (m) => m.validationState == ValidationState.widgetTestedLayoutOpen,
+    )) {
+      buffer.writeln(
+        '• ${module.name} — ${module.honestStatusLabel}. ${module.description}',
+      );
+    }
+    final verified = snapshot.modules.where(
+      (m) => m.validationState == ValidationState.deviceValidated,
+    );
+    if (verified.isNotEmpty) {
+      buffer
+        ..writeln()
+        ..writeln('Gerätegeprüft:');
+      for (final module in verified) {
+        buffer.writeln(
+          '• ${module.name} — ${module.honestStatusLabel}. ${module.description}',
+        );
+      }
     }
     buffer
       ..writeln()
@@ -259,10 +290,19 @@ class CapabilityRouter {
   }
 
   bool _isDiscoveryQuery(String normalized) {
+    var candidate = normalized;
+    for (final prefix in _discoveryPrefixes) {
+      final foldedPrefix = normalizeStudioQuery(prefix);
+      if (candidate.startsWith(foldedPrefix)) {
+        candidate = candidate.substring(foldedPrefix.length).trim();
+      }
+    }
     for (final phrase in _discoveryPhrases) {
       final folded = normalizeStudioQuery(phrase);
       if (folded.isEmpty) continue;
-      if (normalized == folded || normalized.contains(folded)) return true;
+      // Exact discovery questions only. Substring matching would steal
+      // normal prompts such as "Was kannst du mir über Quantenphysik erklären?".
+      if (candidate == folded) return true;
     }
     return false;
   }

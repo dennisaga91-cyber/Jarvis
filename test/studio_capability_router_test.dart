@@ -26,7 +26,15 @@ void main() {
         expect(result.spokenGerman, contains('Studio Home'));
         expect(result.spokenGerman, contains('Synapse / Chronos-Matrix'));
         expect(result.spokenGerman, contains('Geplant'));
-        expect(result.spokenGerman, contains('Verfügbar'));
+        expect(
+          result.spokenGerman,
+          contains('Implementiert · Gerätetest offen'),
+        );
+        expect(
+          result.spokenGerman,
+          contains('Widget-getestet · Layouttest offen'),
+        );
+        expect(result.spokenGerman, isNot(contains('Gerätegeprüft')));
       }
     });
 
@@ -94,6 +102,10 @@ void main() {
         'open youtube',
         'play some music',
         'hello there',
+        'Hallo, wie geht es dir?',
+        'Erkläre mir kurz Quantenphysik',
+        'Was kannst du mir über Quantenphysik erklären?',
+        'What can you do with this photo?',
       ]) {
         final result = router.resolve(query);
         expect(result.kind, CapabilityResolutionKind.unmatched, reason: query);

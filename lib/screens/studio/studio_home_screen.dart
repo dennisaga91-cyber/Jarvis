@@ -200,7 +200,11 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                _StatusBadge(status: module.status),
+                _StatusBadge(
+                  status: module.status,
+                  label: module.honestStatusLabel,
+                  validationState: module.validationState,
+                ),
                 const SizedBox(height: 12),
                 Text(
                   module.description,
@@ -324,7 +328,11 @@ class _ModuleCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  _StatusBadge(status: module.status),
+                  _StatusBadge(
+                    status: module.status,
+                    label: module.honestStatusLabel,
+                    validationState: module.validationState,
+                  ),
                 ],
               ),
               const SizedBox(height: 8),
@@ -376,30 +384,38 @@ class _ModuleCard extends StatelessWidget {
 }
 
 class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.status});
+  const _StatusBadge({
+    required this.status,
+    required this.label,
+    required this.validationState,
+  });
 
   final ModuleStatus status;
+  final String label;
+  final ValidationState validationState;
 
   @override
   Widget build(BuildContext context) {
     final planned = status == ModuleStatus.planned;
+    final verified = validationState == ValidationState.deviceValidated;
+    final color = planned
+        ? StudioPalette.gold
+        : verified
+        ? StudioPalette.ice
+        : StudioPalette.gold;
     return Container(
-      key: Key('studio-status-${status.wireName}'),
+      key: Key('studio-status-${validationState.wireName}'),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: planned
-            ? StudioPalette.gold.withValues(alpha: 0.16)
-            : StudioPalette.ice.withValues(alpha: 0.16),
+        color: color.withValues(alpha: 0.16),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-          color: planned ? StudioPalette.gold : StudioPalette.ice,
-        ),
+        border: Border.all(color: color),
       ),
       child: Text(
-        status.germanLabel,
+        label,
         style: TextStyle(
-          color: planned ? StudioPalette.gold : StudioPalette.ice,
-          fontSize: 12,
+          color: color,
+          fontSize: 11,
           fontWeight: FontWeight.w700,
         ),
       ),
