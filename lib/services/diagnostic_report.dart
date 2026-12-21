@@ -1,9 +1,83 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
 /// Builds a privacy-sanitized diagnostics report. Only technical status values
 /// are exported; anything resembling secrets or personal data is redacted.
 class DiagnosticReport {
   DiagnosticReport._();
+
+  static const MethodChannel _crashChannel = MethodChannel(
+    'com.privateagent/crash_diagnostics',
+  );
+
+  static String? _lastFlutterError;
+  static List<Map<String, Object?>> _processExitReasons = const [];
+
+  /// Last redacted Flutter framework or platform-dispatcher error, if any.
+  static String? get lastFlutterError => _lastFlutterError;
+
+  /// Stores a redacted technical summary. Prompts and secrets are not kept.
+  static void recordFlutterError(Object error, StackTrace? stack) {
+    final message = redactValue(error.toString());
+    final clipped = message.length > 240
+        ? '${message.substring(0, 240)}…'
+        : message;
+    final rawStack = stack?.toString();
+    final frame = rawStack == null
+        ? ''
+        : rawStack
+              .split('\n')
+              .map((line) => line.trim())
+              .firstWhere((line) => line.isNotEmpty, orElse: () => '');
+    final safeFrame = frame.isEmpty ? '' : redactValue(frame);
+    _lastFlutterError = safeFrame.isEmpty
+        ? '${error.runtimeType}: $clipped'
+        : '${error.runtimeType}: $clipped @ $safeFrame';
+  }
+
+  /// Replaces the cached exit reasons with already technical fields.
+  static void recordProcessExitReasons(List<Map<dynamic, dynamic>> reasons) {
+    _processExitReasons = [
+      for (final raw in reasons)
+        _technicalExitReason(Map<String, Object?>.from(raw)),
+    ];
+  }
+
+  /// Reads Android 11+ historical process exit reasons. Failures stay empty.
+  static Future<void> refreshProcessExitReasons() async {
+    try {
+      final raw = await _crashChannel.invokeListMethod<dynamic>(
+        'getProcessExitReasons',
+      );
+      recordProcessExitReasons([
+        for (final item in raw ?? const <dynamic>[])
+          if (item is Map) Map<dynamic, dynamic>.from(item),
+      ]);
+    } catch (_) {
+      _processExitReasons = const [];
+    }
+  }
+
+  static Map<String, Object?> _technicalExitReason(Map<String, Object?> raw) {
+    final description = raw['description']?.toString();
+    return <String, Object?>{
+      'reason': raw['reason'],
+      'reasonName': raw['reasonName']?.toString(),
+      'importance': raw['importance'],
+      'pssKb': raw['pssKb'],
+      'rssKb': raw['rssKb'],
+      'timestamp': raw['timestamp'],
+      'description': description == null ? null : redactValue(description),
+    };
+  }
+
+  @visibleForTesting
+  static void resetForTests() {
+    _lastFlutterError = null;
+    _processExitReasons = const [];
+  }
 
   static final RegExp _secretKey = RegExp(
     r'key|token|secret|password|passwort|credential|authorization|cookie|'
@@ -47,6 +121,13 @@ class DiagnosticReport {
     final report = <String, Object?>{
       'generatedAt': (now ?? DateTime.now()).toUtc().toIso8601String(),
       'privacy': 'No messages, memories, screen contents, keys or tokens.',
+      'lastFlutterError': _lastFlutterError == null
+          ? null
+          : redactValue(_lastFlutterError!),
+      'processExitReasons': _sanitize(
+        'processExitReasons',
+        _processExitReasons,
+      ),
       for (final entry in sections.entries)
         entry.key: entry.value == null
             ? null

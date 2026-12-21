@@ -1,6 +1,7 @@
 package com.privateagent.private_agent
 
 import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
 import android.content.Context
@@ -935,11 +936,90 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /**
+     * Technical process-exit history for the on-device diagnostics report.
+     * Descriptions are redacted; prompts, secrets and message text are not returned.
+     */
+    private fun historicalProcessExitReasons(): List<Map<String, Any?>> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
+        return try {
+            val manager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            manager.getHistoricalProcessExitReasons(packageName, 0, 8).map { info ->
+                mapOf(
+                    "reason" to info.reason,
+                    "reasonName" to exitReasonName(info.reason),
+                    "importance" to info.importance,
+                    "pssKb" to info.pss,
+                    "rssKb" to info.rss,
+                    "timestamp" to info.timestamp,
+                    "description" to redactExitDescription(info.description?.toString())
+                )
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    /**
+     * [ApplicationExitInfo.reasonCodeToString] is a hidden platform method, so the
+     * public reason constants are mapped here. The numeric [ApplicationExitInfo.getReason]
+     * value is still returned beside this name.
+     */
+    private fun exitReasonName(reason: Int): String = when (reason) {
+        ApplicationExitInfo.REASON_EXIT_SELF -> "EXIT_SELF"
+        ApplicationExitInfo.REASON_SIGNALED -> "SIGNALED"
+        ApplicationExitInfo.REASON_LOW_MEMORY -> "LOW_MEMORY"
+        ApplicationExitInfo.REASON_CRASH -> "CRASH"
+        ApplicationExitInfo.REASON_CRASH_NATIVE -> "CRASH_NATIVE"
+        ApplicationExitInfo.REASON_ANR -> "ANR"
+        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "INITIALIZATION_FAILURE"
+        ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "PERMISSION_CHANGE"
+        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "EXCESSIVE_RESOURCE_USAGE"
+        ApplicationExitInfo.REASON_USER_REQUESTED -> "USER_REQUESTED"
+        ApplicationExitInfo.REASON_USER_STOPPED -> "USER_STOPPED"
+        ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "DEPENDENCY_DIED"
+        ApplicationExitInfo.REASON_OTHER -> "OTHER"
+        14 -> "FREEZER"
+        15 -> "PACKAGE_STATE_CHANGE"
+        16 -> "PACKAGE_UPDATED"
+        else -> "UNKNOWN"
+    }
+
+    private fun redactExitDescription(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        var text = raw
+            .replace(Regex("[\\w.+-]+@[\\w-]+\\.[\\w.-]+"), "[redacted]")
+            .replace(
+                Regex("(?i)(api[_-]?key|token|secret|password|authorization|bearer)\\s*[:=]\\s*\\S+"),
+                "[redacted]"
+            )
+            .replace(Regex("\\b(?:sk|ghp|gho|ghs|xox[bap]|AIza)[-_A-Za-z0-9]{16,}\\b"), "[redacted]")
+            .replace(Regex("\\b[A-Za-z0-9_\\-]{32,}\\b"), "[redacted]")
+            .replace(Regex("\\+?\\d[\\d\\s().-]{8,}\\d"), "[redacted]")
+            .replace(Regex("[\\r\\n\\t]+"), " ")
+            .trim()
+        if (text.length > 180) {
+            text = text.substring(0, 180) + "…"
+        }
+        return text
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
         onDeviceAiManager = OnDeviceAiManager(applicationContext).also {
             it.attach(flutterEngine.dartExecutor.binaryMessenger)
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.privateagent/crash_diagnostics"
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "getProcessExitReasons") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            result.success(historicalProcessExitReasons())
         }
 
         MethodChannel(

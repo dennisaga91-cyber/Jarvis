@@ -107,6 +107,7 @@ flutter {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     // Google's on-device language-model runtime. The multi-GB model is
     // downloaded separately into app-private storage after user consent.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")

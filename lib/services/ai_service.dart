@@ -13,7 +13,18 @@ import 'settings_service.dart';
 class AiException implements Exception {
   final String message;
   final int? statusCode;
-  const AiException(this.message, {this.statusCode});
+  final String? code;
+
+  /// True when the failure happened inside the on-device runtime.
+  /// Callers must show [message] and must not retry the same prompt in the cloud.
+  final bool localFailure;
+
+  const AiException(
+    this.message, {
+    this.statusCode,
+    this.code,
+    this.localFailure = false,
+  });
 
   @override
   String toString() =>
@@ -885,7 +896,35 @@ class AiService {
       }
       return response.trim();
     } on PlatformException catch (error) {
-      throw AiException(error.message ?? 'The on-device model could not answer.');
+      throw AiException(
+        messageForPlatformException(error),
+        code: error.code,
+        localFailure: true,
+      );
+    }
+  }
+
+  /// User-facing text for a native on-device failure.
+  ///
+  /// The native message is kept when it is already public and technical.
+  /// These failures stay on-device: callers must not open a cloud request.
+  static String messageForPlatformException(PlatformException error) {
+    final native = error.message?.trim();
+    switch (error.code) {
+      case 'ON_DEVICE_INSUFFICIENT_RAM':
+      case 'ON_DEVICE_OOM':
+      case 'ON_DEVICE_AI_FAILED':
+        if (native != null && native.isNotEmpty) return native;
+        return 'Die lokale KI wurde gestoppt (${error.code}). '
+            'Bitte ein kleineres Modell wählen: Gemma 4 E2B oder SmolLM2 360M. '
+            'Es erfolgt kein Wechsel zu einem Cloud-Modell.';
+      default:
+        if (native != null && native.isNotEmpty) {
+          return 'Die Anfrage ist fehlgeschlagen (${error.code}): $native. '
+              'Es erfolgt kein Wechsel zu einem Cloud-Modell.';
+        }
+        return 'Die Anfrage ist fehlgeschlagen (${error.code}). '
+            'Es erfolgt kein Wechsel zu einem Cloud-Modell.';
     }
   }
 
@@ -1729,7 +1768,27 @@ The user is viewing an article or screen on their device and requested an execut
   }
   ) async {
     if (settings.provider == 'on_device') {
-      return _runOnDevice(messages, cancellationToken: cancellationToken);
+      try {
+        return await _runOnDevice(
+          messages,
+          cancellationToken: cancellationToken,
+        );
+      } on AiException {
+        rethrow;
+      } on PlatformException catch (error) {
+        throw AiException(
+          messageForPlatformException(error),
+          code: error.code,
+          localFailure: true,
+        );
+      } catch (_) {
+        throw const AiException(
+          'Die lokale Inferenz ist fehlgeschlagen. '
+          'Es erfolgt kein Wechsel zu einem Cloud-Modell.',
+          code: 'ON_DEVICE_AI_FAILED',
+          localFailure: true,
+        );
+      }
     }
 
     _ensurePaidUsageAuthorized(settings);
