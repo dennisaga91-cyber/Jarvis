@@ -51,6 +51,7 @@ class TaskExecutor extends ChangeNotifier {
   int step = 0;
 
   bool _cancelRequested = false;
+  AiCancellationToken? _activeAiCancellation;
   bool _usedSkillReplay = false;
   final List<TaskStep> _executedSteps = [];
   final List<String> _runLogLines = [];
@@ -173,6 +174,7 @@ class TaskExecutor extends ChangeNotifier {
   void cancel() {
     if (!isBusy) return;
     _cancelRequested = true;
+    _activeAiCancellation?.cancel();
     if (isPaused) state = ExecutorState.running; // unblock the wait loop
     _log(ChatMessage.system('Cancellation requested…'));
     notifyListeners();
@@ -283,6 +285,7 @@ class TaskExecutor extends ChangeNotifier {
     currentGoal = goal;
     step = 0;
     _cancelRequested = false;
+    _activeAiCancellation = AiCancellationToken();
     _usedSkillReplay = false;
     _executedSteps.clear();
     _runLogLines.clear();
@@ -333,6 +336,11 @@ class TaskExecutor extends ChangeNotifier {
             status = TaskStatus.success;
             _log(ChatMessage.system('Skill replay completed successfully.'));
             await _skills.markReplayOutcome(skill.id, success: true);
+            return status;
+          }
+          if (_cancelRequested) {
+            status = TaskStatus.cancelled;
+            _log(ChatMessage.system('Task cancelled by user.'));
             return status;
           }
 
@@ -447,8 +455,10 @@ class TaskExecutor extends ChangeNotifier {
           goal: goal,
           screenDescription: description,
           history: history,
+          cancellationToken: _activeAiCancellation,
         );
       } on AiException catch (e) {
+        if (_cancelRequested) return TaskStatus.cancelled;
         _log(ChatMessage.error('AI request failed: $e'));
         return TaskStatus.failed;
       }
@@ -764,6 +774,7 @@ class TaskExecutor extends ChangeNotifier {
     state = ExecutorState.idle;
     currentGoal = null;
     _cancelRequested = false;
+    _activeAiCancellation = null;
     notifyListeners();
     _broadcastOverlay();
   }

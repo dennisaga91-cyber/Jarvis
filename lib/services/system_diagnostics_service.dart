@@ -8,22 +8,18 @@ class SystemDiagnosticsService {
 
   static const MethodChannel _channel = MethodChannel('com.privateagent/accessibility');
 
-  Future<Map<String, dynamic>?> getDiagnostics() async {
-    try {
-      final res = await _channel.invokeMapMethod<String, dynamic>('getSystemDiagnostics');
-      return res;
-    } catch (_) {
-      return null;
+  Future<Map<String, dynamic>> getDiagnostics() async {
+    final res =
+        await _channel.invokeMapMethod<String, dynamic>('getSystemDiagnostics');
+    if (res == null) {
+      throw StateError('Android returned no system diagnostics.');
     }
+    return res;
   }
 
   /// Formats hardware specifications into a natural, articulate spoken summary.
   Future<String> getDiagnosticsSpoken() async {
     final diag = await getDiagnostics();
-    if (diag == null) {
-      return 'Unable to query onboard hardware diagnostics at this moment, sir.';
-    }
-
     final model = (diag['model'] ?? 'Device').toString();
     final manufacturer = (diag['manufacturer'] ?? '').toString();
     final android = (diag['androidVersion'] ?? 'Android').toString();

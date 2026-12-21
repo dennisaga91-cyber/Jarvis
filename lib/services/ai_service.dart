@@ -20,6 +20,17 @@ class AiException implements Exception {
       statusCode == null ? message : 'HTTP $statusCode: $message';
 }
 
+class AiCancellationToken {
+  final Completer<void> _cancelled = Completer<void>();
+
+  bool get isCancelled => _cancelled.isCompleted;
+  Future<void> get whenCancelled => _cancelled.future;
+
+  void cancel() {
+    if (!_cancelled.isCompleted) _cancelled.complete();
+  }
+}
+
 /// Structured intent classification result for JARVIS mode.
 enum JarvisIntentType {
   chat,
@@ -694,7 +705,24 @@ class AiService {
     return trimmed.substring(comma + 1);
   }
 
-  Future<String> _runOnDevice(List<Map<String, dynamic>> messages) async {
+  static int _requestSequence = 0;
+
+  Future<void> _cancelOnDeviceGeneration(String requestId) async {
+    try {
+      await _onDeviceChannel.invokeMethod<bool>(
+        'cancelGeneration',
+        <String, String>{'requestId': requestId},
+      );
+    } on PlatformException {
+      // The inference may already have completed or the native engine may be
+      // unavailable; the caller's cancellation state remains authoritative.
+    }
+  }
+
+  Future<String> _runOnDevice(
+    List<Map<String, dynamic>> messages, {
+    AiCancellationToken? cancellationToken,
+  }) async {
     String systemPrompt = '';
     final conversationMessages = <Map<String, String>>[];
     String? imageBase64;
@@ -818,16 +846,39 @@ class AiService {
         .toList();
 
     try {
+      final requestId =
+          '${DateTime.now().microsecondsSinceEpoch}-${_requestSequence++}';
       final arguments = <String, Object>{
+        'requestId': requestId,
         'systemPrompt': systemPrompt,
         'history': history,
         'message': prompt,
         if (imageBase64 != null) 'imageBase64': imageBase64,
         if (audioBase64 != null) 'audioBase64': audioBase64,
       };
-      final response = await _onDeviceChannel.invokeMethod<String>(
+      final nativeRequest = _onDeviceChannel.invokeMethod<String>(
         'generate',
         arguments,
+      );
+      final response = await (cancellationToken == null
+              ? nativeRequest
+              : Future.any<String?>([
+                  nativeRequest,
+                  cancellationToken.whenCancelled.then((_) async {
+                    await _cancelOnDeviceGeneration(requestId);
+                    throw const AiException(
+                      'Local inference was cancelled. Native model work may continue until LiteRT-LM returns.',
+                    );
+                  }),
+                ]))
+          .timeout(
+        const Duration(seconds: 125),
+        onTimeout: () async {
+          await _cancelOnDeviceGeneration(requestId);
+          throw const AiException(
+            'Local inference timed out after 125 seconds. Native model work may continue until LiteRT-LM returns.',
+          );
+        },
       );
       if (response == null || response.trim().isEmpty) {
         throw const AiException('The on-device model returned an empty response.');
@@ -1030,6 +1081,7 @@ You cannot directly tap the screen in this mode. If the user asks you to perform
     required String goal,
     required String screenDescription,
     List<Map<String, String>> history = const [],
+    AiCancellationToken? cancellationToken,
   }) {
     final settings = SettingsService.instance;
     final systemPrompt = buildSystemPrompt();
@@ -1044,7 +1096,11 @@ You cannot directly tap the screen in this mode. If the user asks you to perform
             : '$systemPrompt\n\nGOAL: $goal\n\nCURRENT SCREEN:\n$screenDescription',
       },
     ];
-    return _postChatCompletion(messages, settings);
+    return _postChatCompletion(
+      messages,
+      settings,
+      cancellationToken: cancellationToken,
+    );
   }
 
   /// One plain conversational round trip (Chat mode).
@@ -1668,10 +1724,12 @@ The user is viewing an article or screen on their device and requested an execut
   /// Shared request/response plumbing for [complete], [chat], and [completeMultimodal].
   Future<String> _postChatCompletion(
     List<Map<String, dynamic>> messages,
-    SettingsService settings,
+    SettingsService settings, {
+    AiCancellationToken? cancellationToken,
+  }
   ) async {
     if (settings.provider == 'on_device') {
-      return _runOnDevice(messages);
+      return _runOnDevice(messages, cancellationToken: cancellationToken);
     }
 
     _ensurePaidUsageAuthorized(settings);

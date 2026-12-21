@@ -126,7 +126,7 @@ class JarvisService extends ChangeNotifier {
   final List<Map<String, String>> _dialogHistory = [];
 
   bool get isAlwaysOn => SettingsService.instance.jarvisAlwaysOn;
-  bool get _shouldListenContinuously => isAlwaysOn || _isInJarvisMode;
+  bool get _shouldListenContinuously => isAlwaysOn;
   ProactiveSuggestion? get pendingProactiveSuggestion => _pendingProactiveSuggestion;
   bool get isAwaitingProactiveConfirmation => _pendingProactiveSuggestion != null;
 
@@ -273,6 +273,7 @@ class JarvisService extends ChangeNotifier {
   /// Allows the user to ask follow-up questions or give consecutive commands
   /// without repeating the wake word.
   Future<void> _startFollowUpListening() async {
+    if (!isAlwaysOn) return;
     _followUpSilenceTimer?.cancel();
     _speechSilenceTimer?.cancel();
 
@@ -408,7 +409,9 @@ class JarvisService extends ChangeNotifier {
   void onEnterJarvisMode() {
     _isInJarvisMode = true;
     _standDown();
-    startListening();
+    if (isAlwaysOn) {
+      startListening();
+    }
     // Arm mid-air proximity sensor for zero-touch gestures while in JARVIS mode
     unawaited(AirGestureService.instance.start());
     _statusMessage = 'STANDBY // SAY "HEY JARVIS"';
@@ -422,9 +425,7 @@ class JarvisService extends ChangeNotifier {
     // Always-On mode listens continuously across the app like Google Assistant
     if (!isAlwaysOn) {
       _standDown();
-      if (_phase == JarvisPhase.listening) {
-        stopListening();
-      }
+      stopListening();
     }
   }
 
@@ -593,7 +594,6 @@ class JarvisService extends ChangeNotifier {
       manual: manual,
       onResult: (words, isFinal, candidates) {
         _lastUserSpeech = words;
-        debugPrint('[JarvisService] Speech event (candidates: $candidates, isFinal: $isFinal, isAwake: $_isAwake)');
 
         // Immediate wake detection on partial speech stream
         if (_shouldListenContinuously && !_isAwake) {
@@ -632,7 +632,6 @@ class JarvisService extends ChangeNotifier {
           _speechSilenceTimer = Timer(const Duration(milliseconds: 950), () {
             final trimmed = _lastUserSpeech.trim();
             if (trimmed.isNotEmpty) {
-              debugPrint('[JarvisService] Silence debounce timer fired for: "$trimmed"');
               unawaited(_handleSpeechResult(trimmed, candidates));
             }
           });
@@ -682,7 +681,6 @@ class JarvisService extends ChangeNotifier {
     _isInFollowUp = false;
 
     _lastUserSpeech = '';
-    debugPrint('[JarvisService] _handleSpeechResult (candidates: $candidates, isAwake: $_isAwake)');
 
     // Proactive conversational confirmation check:
     // If Jarvis just asked a proactive question (e.g. "It's night time, sir. Should I turn on the night mode?"),
@@ -772,7 +770,6 @@ class JarvisService extends ChangeNotifier {
     // 4. In background standby mode, user spoke WITHOUT wake word:
     // (e.g. talking to a friend on the desk):
     // COMPLETELY IGNORE ambient chatter to never interrupt room conversation!
-    debugPrint('[JarvisService] Ambient conversation ignored: "$trimmed"');
     _standDown();
   }
 
@@ -1359,11 +1356,15 @@ class JarvisService extends ChangeNotifier {
       String reply;
       if (isOff) {
         await FloatingCopilotService.instance.hideOverlay();
-        reply = 'Floating co-pilot dismissed, sir.';
+        reply = FloatingCopilotService.instance.lastError == null &&
+                !FloatingCopilotService.instance.isActive
+            ? 'Floating co-pilot dismissed, sir.'
+            : 'Could not dismiss the floating co-pilot. Please check the overlay.';
       } else {
-        await FloatingCopilotService.instance.activateOverlay();
-        reply =
-            'Holographic floating co-pilot active, sir. Standing by above active applications with contextual screen triage.';
+        final activated = await FloatingCopilotService.instance.activateOverlay();
+        reply = activated
+            ? 'Holographic floating co-pilot active, sir. Standing by above active applications with contextual screen triage.'
+            : 'Could not activate the floating co-pilot. Please check its overlay permission and try again.';
       }
       _lastJarvisSpeech = reply;
       _phase = JarvisPhase.speaking;
@@ -1502,10 +1503,16 @@ class JarvisService extends ChangeNotifier {
       _statusMessage = 'HARDWARE TELEMETRY // DIRECT';
       notifyListeners();
 
-      final specs = await SystemDiagnosticsService.instance.getDiagnosticsSpoken();
+      String specs;
+      try {
+        specs = await SystemDiagnosticsService.instance.getDiagnosticsSpoken();
+        _statusMessage = 'TELEMETRY NOMINAL';
+      } catch (_) {
+        specs = 'Unable to query hardware diagnostics at this moment.';
+        _statusMessage = 'TELEMETRY UNAVAILABLE';
+      }
       _lastJarvisSpeech = specs;
       _phase = JarvisPhase.speaking;
-      _statusMessage = 'TELEMETRY NOMINAL';
       notifyListeners();
       await _voice.speak(specs);
       await _startFollowUpListening();
@@ -2785,11 +2792,16 @@ Mastering the boundless road.
         String copilotReply;
         if (isHide) {
           await FloatingCopilotService.instance.hideOverlay();
-          copilotReply = 'Floating co-pilot dismissed, sir.';
+          copilotReply = FloatingCopilotService.instance.lastError == null &&
+                  !FloatingCopilotService.instance.isActive
+              ? 'Floating co-pilot dismissed, sir.'
+              : 'Could not dismiss the floating co-pilot. Please check the overlay.';
         } else {
-          await FloatingCopilotService.instance.activateOverlay();
-          copilotReply =
-              'Holographic floating co-pilot active, sir. Hovering over active applications with live screen context triage.';
+          final activated =
+              await FloatingCopilotService.instance.activateOverlay();
+          copilotReply = activated
+              ? 'Holographic floating co-pilot active, sir. Hovering over active applications with live screen context triage.'
+              : 'Could not activate the floating co-pilot. Please check its overlay permission and try again.';
         }
         _lastJarvisSpeech = copilotReply;
         _phase = JarvisPhase.speaking;

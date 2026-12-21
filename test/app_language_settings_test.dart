@@ -40,6 +40,29 @@ void main() {
     expect(settings.speechLocale, 'en-GB');
   });
 
+  test('always-on listening defaults off and migrates a saved enabled value',
+      () async {
+    final settings = SettingsService.instance;
+    await settings.init();
+    expect(settings.jarvisAlwaysOn, isFalse);
+
+    SharedPreferences.setMockInitialValues({
+      'jarvis_always_on': true,
+      'jarvis_always_on_migration_v1': false,
+    });
+    settings.resetForTests();
+    await settings.init();
+
+    expect(settings.jarvisAlwaysOn, isFalse);
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getBool('jarvis_always_on_migration_v1'), isTrue);
+
+    await settings.setJarvisAlwaysOn(true);
+    settings.resetForTests();
+    await settings.init();
+    expect(settings.jarvisAlwaysOn, isTrue);
+  });
+
   test('existing onboarded installations are not returned to first-run setup',
       () async {
     SharedPreferences.setMockInitialValues({'onboarding_complete': true});

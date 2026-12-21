@@ -65,7 +65,7 @@ class _OverlayAppState extends State<OverlayApp>
     _reactorController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 8),
-    )..repeat();
+    );
 
     _subscription =
         FlutterOverlayWindow.overlayListener.listen(_onMainAppEvent);
@@ -86,10 +86,16 @@ class _OverlayAppState extends State<OverlayApp>
 
       final type = decoded['type'];
       if (type == 'jarvis_state') {
+        final nextPhase = decoded['phase']?.toString() ?? _jarvisPhase;
         setState(() {
-          _jarvisPhase = decoded['phase']?.toString() ?? _jarvisPhase;
+          _jarvisPhase = nextPhase;
           _jarvisStatus = decoded['status']?.toString() ?? _jarvisStatus;
         });
+        if (nextPhase == 'idle') {
+          _reactorController.stop();
+        } else if (!_reactorController.isAnimating) {
+          _reactorController.repeat();
+        }
       } else if (type == 'screen_summary') {
         setState(() {
           _screenSummary = decoded['summary']?.toString();

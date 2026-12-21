@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
+import android.os.SystemClock
 import android.util.Base64
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
@@ -51,6 +52,9 @@ class OnDeviceAiManager(context: Context) :
         private const val GIB = 1024L * 1024L * 1024L
         private const val COMPACT_PROFILE_MAX_RAM_BYTES = 6L * GIB
         private const val BALANCED_PROFILE_MAX_RAM_BYTES = 9L * GIB
+        private const val INFERENCE_TIMEOUT_MS = 120_000L
+        private const val MAX_PENDING_INFERENCES = 4
+        private const val MAX_LOCAL_OUTPUT_TOKENS = 512
 
         private data class ModelVariant(
             val id: String,
@@ -128,6 +132,16 @@ class OnDeviceAiManager(context: Context) :
         )
     }
 
+    private class InferenceRequest(
+        val id: String,
+        val result: MethodChannel.Result,
+        val queuedAtMs: Long = SystemClock.elapsedRealtime()
+    ) {
+        var completed = false
+        var startedAtMs: Long? = null
+        var timeout: Runnable? = null
+    }
+
     private val appContext = context.applicationContext
     private val modelPreferences = appContext.getSharedPreferences(MODEL_PREFERENCES, Context.MODE_PRIVATE)
     private val totalRamBytes: Long = detectTotalRamBytes()
@@ -156,6 +170,8 @@ class OnDeviceAiManager(context: Context) :
     private val inferenceExecutor = Executors.newSingleThreadExecutor()
     private val downloadExecutor = Executors.newSingleThreadExecutor()
     private val downloadRunning = AtomicBoolean(false)
+    private val inferenceRequestsLock = Any()
+    private val inferenceRequests = LinkedHashMap<String, InferenceRequest>()
 
     private val modelDirectory = File(appContext.filesDir, MODEL_DIRECTORY)
 
@@ -195,6 +211,9 @@ class OnDeviceAiManager(context: Context) :
     @Volatile private var lastError: String? = null
     @Volatile private var verifiedModelFingerprint: String? = null
     @Volatile private var eventSink: EventChannel.EventSink? = null
+    @Volatile private var modelState = "idle"
+    @Volatile private var initializingModelId: String? = null
+    @Volatile private var lastModelLoadDurationMs: Long? = null
 
     private val selectedVariant: ModelVariant
         get() = MODEL_VARIANTS.firstOrNull { it.id == selectedModelId }
@@ -225,6 +244,7 @@ class OnDeviceAiManager(context: Context) :
             "selectModel" -> selectModel(call, result)
             "downloadModel" -> startDownload(result)
             "generate" -> generate(call, result)
+            "cancelGeneration" -> cancelGeneration(call, result)
             "unloadModel" -> unloadModel(result)
             "deleteModel" -> deleteModel(result)
             else -> result.notImplemented()
@@ -260,12 +280,14 @@ class OnDeviceAiManager(context: Context) :
                 "minimumRamLabel" to minimumRamLabel(item.minimumRamBytes),
                 "compatibleWithDevice" to isCompatibleWithDevice(item),
                 "recommendedForDevice" to (item.id == recommendedDefaultModelId),
+                "selected" to (item.id == variant.id),
                 "supportsVision" to item.supportsVision,
                 "supportsAudio" to item.supportsAudio
             )
         }
         return mapOf(
             "selectedModelId" to variant.id,
+            "engine" to "LiteRT-LM",
             "recommendedModelId" to recommendedDefaultModelId,
             "deviceProfileName" to deviceProfileName(),
             "deviceRamBytes" to totalRamBytes,
@@ -274,6 +296,10 @@ class OnDeviceAiManager(context: Context) :
             "supportsAudio" to variant.supportsAudio,
             "modelName" to variant.name,
             "modelFileName" to variant.fileName,
+            "modelSelected" to true,
+            "selectedModelInstalled" to (
+                currentModelFile.isFile && currentModelFile.length() >= variant.minimumBytes
+                ),
             "modelInstalled" to (currentModelFile.isFile && currentModelFile.length() >= variant.minimumBytes),
             "modelIntegrityVerified" to (
                 currentModelFile.isFile &&
@@ -285,6 +311,12 @@ class OnDeviceAiManager(context: Context) :
             "availableStorageBytes" to free,
             "requiredFreeBytes" to variant.requiredFreeBytes,
             "modelLoaded" to (engine != null && engineModelId == variant.id),
+            "modelState" to modelState,
+            "initializingModelId" to initializingModelId,
+            "modelLoadDurationMs" to lastModelLoadDurationMs,
+            "pendingInferenceCount" to synchronized(inferenceRequestsLock) {
+                inferenceRequests.size
+            },
             "backend" to activeBackend,
             "downloading" to downloadRunning.get(),
             "modelOptions" to options,
@@ -316,8 +348,9 @@ class OnDeviceAiManager(context: Context) :
             try {
                 closeEngine()
                 selectedModelId = variant.id
-                modelPreferences.edit().putString(SELECTED_MODEL_KEY, variant.id).apply()
+                modelState = "idle"
                 lastError = null
+                modelPreferences.edit().putString(SELECTED_MODEL_KEY, variant.id).apply()
                 mainHandler.post { result.success(statusSnapshot()) }
             } catch (error: Exception) {
                 mainHandler.post {
@@ -535,6 +568,11 @@ class OnDeviceAiManager(context: Context) :
 
     private fun generate(call: MethodCall, result: MethodChannel.Result) {
         val arguments = call.arguments as? Map<*, *>
+        val requestId = arguments?.get("requestId")?.toString()?.trim().orEmpty()
+        if (requestId.isEmpty()) {
+            result.error("INVALID_REQUEST_ID", "A local inference request ID is required.", null)
+            return
+        }
         val userMessage = arguments?.get("message")?.toString()?.trim().orEmpty()
         val systemPrompt = arguments?.get("systemPrompt")?.toString().orEmpty()
         val rawHistory = arguments?.get("history") as? List<*> ?: emptyList<Any>()
@@ -545,11 +583,48 @@ class OnDeviceAiManager(context: Context) :
             return
         }
 
+        val request = InferenceRequest(requestId, result)
+        synchronized(inferenceRequestsLock) {
+            if (inferenceRequests.containsKey(requestId)) {
+                result.error("DUPLICATE_REQUEST", "This inference request is already queued or running.", null)
+                return
+            }
+            if (inferenceRequests.size >= MAX_PENDING_INFERENCES) {
+                result.error("INFERENCE_QUEUE_FULL", "The local inference queue is full. Wait for a request to finish and retry.", null)
+                return
+            }
+            request.timeout = Runnable {
+                completeInferenceRequest(
+                    request,
+                    "INFERENCE_TIMEOUT",
+                    "Local inference exceeded the 120 second request limit."
+                )
+            }
+            inferenceRequests[requestId] = request
+            mainHandler.postDelayed(request.timeout!!, INFERENCE_TIMEOUT_MS)
+        }
+
         inferenceExecutor.execute {
+            val now = SystemClock.elapsedRealtime()
+            val shouldRun = synchronized(inferenceRequestsLock) {
+                if (request.completed) {
+                    false
+                } else {
+                    request.startedAtMs = now
+                    true
+                }
+            }
+            if (!shouldRun) {
+                finishInferenceRequest(request)
+                emitInferenceTelemetry(request, "stale", "INFERENCE_EXPIRED")
+                return@execute
+            }
+            emitInferenceTelemetry(request, "started")
             try {
                 val variant = selectedVariant
                 val currentModelFile = modelFile(variant)
                 if (!currentModelFile.isFile || currentModelFile.length() < variant.minimumBytes) {
+                    modelState = "unavailable"
                     throw IllegalStateException(
                         "The local ${variant.name} model is not installed yet. Open Settings → AI Intelligence Engine " +
                             "and download the selected on-device model first."
@@ -601,7 +676,11 @@ class OnDeviceAiManager(context: Context) :
                         topP = 0.9,
                         temperature = 0.45
                     ),
-                    maxOutputToken = if (variant.id == COMPACT_MODEL_ID) 384 else null
+                    maxOutputToken = if (variant.id == COMPACT_MODEL_ID) {
+                        384
+                    } else {
+                        MAX_LOCAL_OUTPUT_TOKENS
+                    }
                 )
 
                 val mediaContents = mutableListOf<Content>()
@@ -629,14 +708,95 @@ class OnDeviceAiManager(context: Context) :
                     throw IllegalStateException("The on-device model returned an empty response.")
                 }
 
-                mainHandler.post { result.success(response) }
+                completeInferenceRequest(request, response = response)
             } catch (error: Exception) {
                 lastError = error.message ?: "On-device inference failed."
-                mainHandler.post {
-                    result.error("ON_DEVICE_AI_FAILED", lastError, null)
-                }
+                completeInferenceRequest(
+                    request,
+                    "ON_DEVICE_AI_FAILED",
+                    lastError ?: "On-device inference failed."
+                )
+            } finally {
+                finishInferenceRequest(request)
             }
         }
+    }
+
+    private fun cancelGeneration(call: MethodCall, result: MethodChannel.Result) {
+        val requestId = call.argument<String>("requestId")?.trim().orEmpty()
+        val request = synchronized(inferenceRequestsLock) {
+            inferenceRequests[requestId]
+        }
+        if (request == null) {
+            result.success(false)
+            return
+        }
+        val wasCancelled = completeInferenceRequest(
+            request,
+            "INFERENCE_CANCELLED",
+            "The local inference request was cancelled. Native inference may continue until LiteRT-LM returns."
+        )
+        result.success(wasCancelled)
+    }
+
+    private fun completeInferenceRequest(
+        request: InferenceRequest,
+        errorCode: String? = null,
+        errorMessage: String? = null,
+        response: String? = null
+    ): Boolean {
+        val completed = synchronized(inferenceRequestsLock) {
+            if (request.completed) {
+                false
+            } else {
+                request.completed = true
+                request.timeout?.let(mainHandler::removeCallbacks)
+                true
+            }
+        }
+        if (!completed) return false
+
+        val state = when (errorCode) {
+            "INFERENCE_TIMEOUT" -> "timeout"
+            "INFERENCE_CANCELLED" -> "cancelled"
+            null -> "completed"
+            else -> "failed"
+        }
+        emitInferenceTelemetry(request, state, errorCode)
+        mainHandler.post {
+            if (errorCode == null) {
+                request.result.success(response)
+            } else {
+                request.result.error(errorCode, errorMessage, null)
+            }
+        }
+        return true
+    }
+
+    private fun finishInferenceRequest(request: InferenceRequest) {
+        synchronized(inferenceRequestsLock) {
+            if (inferenceRequests[request.id] === request) {
+                inferenceRequests.remove(request.id)
+            }
+        }
+    }
+
+    private fun emitInferenceTelemetry(
+        request: InferenceRequest,
+        state: String,
+        errorCode: String? = null
+    ) {
+        val now = SystemClock.elapsedRealtime()
+        val startedAt = request.startedAtMs
+        val payload = mapOf(
+            "type" to "inference",
+            "requestId" to request.id,
+            "state" to state,
+            "queueDurationMs" to ((startedAt ?: now) - request.queuedAtMs),
+            "executionDurationMs" to (if (startedAt == null) 0L else now - startedAt),
+            "errorCode" to errorCode
+        )
+        mainHandler.post { eventSink?.success(payload) }
     }
 
     private fun ensureEngine(variant: ModelVariant, modelFile: File): Engine {
@@ -645,6 +805,9 @@ class OnDeviceAiManager(context: Context) :
             closeEngine()
         }
 
+        val loadStartedAt = SystemClock.elapsedRealtime()
+        modelState = "preparing"
+        initializingModelId = variant.id
         val cachePath = appContext.cacheDir.absolutePath
 
         // The compact 360M profile intentionally uses CPU with two threads and
@@ -662,10 +825,16 @@ class OnDeviceAiManager(context: Context) :
                 compactEngine.initialize()
                 engine = compactEngine
                 engineModelId = variant.id
+                modelState = "loaded"
+                initializingModelId = null
+                lastModelLoadDurationMs = SystemClock.elapsedRealtime() - loadStartedAt
                 activeBackend = "CPU (2 Threads · RAM-sparend, Text)"
                 lastError = null
                 return compactEngine
             } catch (error: Exception) {
+                modelState = "faulted"
+                initializingModelId = null
+                lastModelLoadDurationMs = SystemClock.elapsedRealtime() - loadStartedAt
                 lastError = "Compact CPU model initialization failed: ${error.message}"
                 throw IllegalStateException(lastError, error)
             }
@@ -685,6 +854,9 @@ class OnDeviceAiManager(context: Context) :
             gpuEngine.initialize()
             engine = gpuEngine
             engineModelId = variant.id
+            modelState = "loaded"
+            initializingModelId = null
+            lastModelLoadDurationMs = SystemClock.elapsedRealtime() - loadStartedAt
             activeBackend = "GPU (vision GPU, audio CPU)"
             lastError = null
             return gpuEngine
@@ -706,10 +878,16 @@ class OnDeviceAiManager(context: Context) :
                 cpuEngine.initialize()
                 engine = cpuEngine
                 engineModelId = variant.id
+                modelState = "loaded"
+                initializingModelId = null
+                lastModelLoadDurationMs = SystemClock.elapsedRealtime() - loadStartedAt
                 activeBackend = "CPU (text, vision and audio)"
                 lastError = "GPU backend unavailable; using CPU."
                 return cpuEngine
             } catch (cpuError: Exception) {
+                modelState = "faulted"
+                initializingModelId = null
+                lastModelLoadDurationMs = SystemClock.elapsedRealtime() - loadStartedAt
                 lastError = "GPU initialization failed: ${gpuError.message}; " +
                     "CPU initialization failed: ${cpuError.message}"
                 throw IllegalStateException(lastError, cpuError)
@@ -755,6 +933,8 @@ class OnDeviceAiManager(context: Context) :
         val current = engine
         engine = null
         engineModelId = null
+        initializingModelId = null
+        modelState = "idle"
         activeBackend = "not loaded"
         current?.close()
     }

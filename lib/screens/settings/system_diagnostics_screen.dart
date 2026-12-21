@@ -63,6 +63,9 @@ class _SystemDiagnosticsScreenState extends State<SystemDiagnosticsScreen>
     } catch (error) {
       if (!mounted) return;
       setState(() {
+        _device = null;
+        _accessibility = null;
+        _model = null;
         _error = error;
         _loading = false;
       });
@@ -174,19 +177,31 @@ class _SystemDiagnosticsScreenState extends State<SystemDiagnosticsScreen>
                   context,
                   strings.aiVoiceSection,
                   [
-                    _row(strings.provider, SettingsService.instance.provider),
-                    _row(strings.modelLabel, SettingsService.instance.model),
+                    _row(
+                      strings.provider,
+                      '${SettingsService.instance.provider} · '
+                          '${_model?['engine'] ?? strings.unknown}',
+                    ),
+                    _row(
+                      strings.modelLabel,
+                      _model?['selectedModelId']?.toString() ??
+                          SettingsService.instance.model,
+                    ),
                     _row(strings.appLanguageLabel, SettingsService.instance.appLanguage),
                     _row(strings.speechLocale, SettingsService.instance.speechLocale),
                     _row(
                       strings.localModel,
-                      _model?['modelInstalled'] == true
-                          ? strings.installed
-                          : strings.notInstalled,
+                      _model == null
+                          ? strings.unknown
+                          : _model?['selectedModelInstalled'] == true ||
+                                  _model?['modelInstalled'] == true
+                              ? strings.installed
+                              : strings.notInstalled,
                     ),
                     _row(
                       strings.modelLoaded,
-                      _yesNo(strings, _model?['modelLoaded'] == true),
+                      '${_yesNo(strings, _model?['modelLoaded'] == true)} · '
+                          '${_model?['modelState'] ?? strings.unknown}',
                     ),
                   ],
                 ),

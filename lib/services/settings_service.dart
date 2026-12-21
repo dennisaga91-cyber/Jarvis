@@ -74,6 +74,11 @@ class SettingsService extends ChangeNotifier {
   Future<void> init() async {
     _prefs ??= await SharedPreferences.getInstance();
 
+    if (!(_prefs?.getBool('jarvis_always_on_migration_v1') ?? false)) {
+      await _prefs?.setBool('jarvis_always_on', false);
+      await _prefs?.setBool('jarvis_always_on_migration_v1', true);
+    }
+
     // Keep existing installations out of first-run setup while prompting new
     // installs to select a language before onboarding begins.
     if (_prefs?.getBool('language_selection_complete') == null) {
@@ -642,7 +647,7 @@ class SettingsService extends ChangeNotifier {
   }
 
   /// Whether JARVIS listens continuously like Google Home without tapping.
-  bool get jarvisAlwaysOn => _prefs?.getBool('jarvis_always_on') ?? true;
+  bool get jarvisAlwaysOn => _prefs?.getBool('jarvis_always_on') ?? false;
   Future<void> setJarvisAlwaysOn(bool value) async {
     await _prefs?.setBool('jarvis_always_on', value);
     notifyListeners();
