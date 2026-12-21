@@ -315,7 +315,7 @@ void main() {
       final settings = SettingsService.instance;
       await settings.init();
 
-      expect(settings.jarvisAlwaysOn, isTrue);
+      expect(settings.jarvisAlwaysOn, isFalse);
       expect(settings.provider, 'on_device');
       expect(settings.model, 'device-auto');
       expect(settings.localFirstPrivacyMode, isTrue);

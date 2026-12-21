@@ -826,7 +826,31 @@ void main() {
       );
       expect(res, isNotNull);
 
-      // 5. System Diagnostics Service fallback on desktop test
+      // Mock the Android diagnostics channel for this Flutter unit test.
+      const accessibilityChannel =
+          MethodChannel('com.privateagent/accessibility');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+      messenger.setMockMethodCallHandler(
+        accessibilityChannel,
+        (call) async {
+          if (call.method == 'getSystemDiagnostics') {
+            return <String, dynamic>{
+              'manufacturer': 'Test',
+              'model': 'Test Device',
+              'androidVersion': 'Test Android',
+            };
+          }
+          return null;
+        },
+      );
+
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(accessibilityChannel, null);
+      });
+
+      // 5. System Diagnostics Service
       final diag = SystemDiagnosticsService.instance;
       final spokenDiag = await diag.getDiagnosticsSpoken();
       expect(spokenDiag, isNotEmpty);
