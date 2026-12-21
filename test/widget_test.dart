@@ -242,8 +242,20 @@ void main() {
     await tester.pumpAndSettle();
 
     // Select the Ollama provider chip (fills the default model).
+    // The language and diagnostics cards above the provider section push the
+    // chips outside the lazily built viewport, so scroll to them first.
+    await tester.scrollUntilVisible(
+      find.text('Ollama · local server'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Ollama · local server'));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Model'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('llama3.2'), findsOneWidget);
 
     // Type a custom model name into the Model field.
