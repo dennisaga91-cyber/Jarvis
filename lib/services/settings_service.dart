@@ -153,6 +153,7 @@ class SettingsService extends ChangeNotifier {
     if (_prefs?.getBool('ai_use_system_prompt') != true) {
       await _prefs?.setBool('ai_use_system_prompt', true);
     }
+
   }
 
   Future<void> _loadSecureSecret(String key) async {

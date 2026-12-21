@@ -310,6 +310,12 @@ class OnDeviceAiManager(context: Context) :
             "deviceRamMb" to if (totalRamBytes > 0L) totalRamBytes / (1024L * 1024L) else 0L,
             "availMemMb" to if (memory.known) memory.availMem / (1024L * 1024L) else 0L,
             "lowMemory" to memory.lowMemory,
+            "lowMemoryThresholdMb" to if (memory.known) memory.threshold / (1024L * 1024L) else 0L,
+            "requiredAvailMemMb" to (
+                (minimumAvailableRamBytes(variant) + memory.threshold.coerceAtLeast(0L)) /
+                    (1024L * 1024L)
+                ),
+            "freeRamFitsSelectedModel" to hasSufficientFreeRam(variant, memory),
             "supportsVision" to variant.supportsVision,
             "supportsAudio" to variant.supportsAudio,
             "modelName" to variant.name,
@@ -1228,7 +1234,9 @@ class OnDeviceAiManager(context: Context) :
 
     private fun insufficientRamMessage(variant: ModelVariant, memory: MemorySnapshot): String {
         val availMb = if (memory.known) memory.availMem / (1024L * 1024L) else -1L
-        val requiredMb = minimumAvailableRamBytes(variant) / (1024L * 1024L)
+        val requiredMb =
+            (minimumAvailableRamBytes(variant) + memory.threshold.coerceAtLeast(0L)) /
+                (1024L * 1024L)
         val hint = when (variant.id) {
             "gemma4_e4b" -> "Bitte ein kleineres Modell wählen: Gemma 4 E2B oder SmolLM2 360M."
             "gemma4_e2b" -> "Bitte das kleinere Modell SmolLM2 360M wählen."

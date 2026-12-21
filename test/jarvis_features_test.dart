@@ -408,7 +408,7 @@ void main() {
       await settings.init();
       const expected = {
         'de': 'natural, fluent German',
-        'en': 'natural, fluent British English',
+        'en': 'natural, fluent English',
         'tr': 'natural, fluent Turkish',
       };
       for (final entry in expected.entries) {
@@ -584,9 +584,9 @@ void main() {
       expect(hermes.soulMd, contains('SOUL.md'));
       expect(hermes.soulMd, contains('J.A.R.V.I.S.'));
       expect(hermes.userMd, contains('USER.md'));
-      expect(hermes.userMd, contains('Operator Profile'));
+      expect(hermes.userMd, contains('Operator Preferences'));
       expect(hermes.agentMd, contains('AGENT.md'));
-      expect(hermes.agentMd, contains('Active Hardware Protocols'));
+      expect(hermes.agentMd, contains('Ollama is not a silent local fallback'));
 
       // Evolve with simulated memory facts
       final memory = ConversationalMemoryService.instance;

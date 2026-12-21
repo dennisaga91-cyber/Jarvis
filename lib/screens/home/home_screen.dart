@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
@@ -851,6 +852,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final previousMode = _mode;
         setState(() => _mode = mode);
         SettingsService.instance.setAppMode(mode);
+        unawaited(VoiceService.instance.stopSpeaking());
         if (mode == AppMode.jarvis) {
           JarvisService.instance.speakGreeting(force: true);
         } else if (previousMode == AppMode.jarvis) {

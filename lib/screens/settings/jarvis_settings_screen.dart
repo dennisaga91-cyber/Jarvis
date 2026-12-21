@@ -344,6 +344,8 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
   // ---------------------------------------------------------------------------
   Widget _voiceCard(ThemeData theme) {
     final neuralVoiceOptions = [
+      ('de-DE-ConradNeural', 'Deutsch – männlich (Conrad)', 'Hochdeutsch, Standard für die deutsche App-Sprache'),
+      ('de-DE-KatjaNeural', 'Deutsch – weiblich (Katja)', 'Hochdeutsch. Die Stimme ändert nicht die Persönlichkeit.'),
       ('en-GB-RyanNeural', 'Ryan (British Neural - Authentic Jarvis)', 'Paul Bettany style, warm, articulate & human'),
       ('en-GB-ThomasNeural', 'Thomas (British Neural - Conversational)', 'Natural UK cadence and smooth phrasing'),
       ('en-US-GuyNeural', 'Guy (US Neural - Studio Male)', 'Polished, authoritative US broadcaster tone'),
