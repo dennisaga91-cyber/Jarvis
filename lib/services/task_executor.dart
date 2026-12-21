@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -65,6 +66,22 @@ class TaskExecutor extends ChangeNotifier {
   /// Called when a task finishes so external integrations (Telegram) can
   /// push results back to the originating chat.
   void Function(String chatId, TaskHistoryEntry entry)? onTaskFinished;
+
+  /// Clears in-memory chat and agent state between unit tests.
+  @visibleForTesting
+  void resetForTests() {
+    state = ExecutorState.idle;
+    currentGoal = null;
+    step = 0;
+    _cancelRequested = false;
+    _activeAiCancellation = null;
+    _chatBusy = false;
+    _chatHistory.clear();
+    logs.clear();
+    _runLogLines.clear();
+    _terminalReason = null;
+    _executedSteps.clear();
+  }
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
@@ -254,7 +271,16 @@ class TaskExecutor extends ChangeNotifier {
     } on AiException catch (e) {
       if (fullResponseBuffer.isEmpty) {
         logs.remove(agentMsg);
-        _log(ChatMessage.error('AI request failed: $e'));
+        _log(
+          ChatMessage.error(
+            e.localFailure ? e.message : 'AI request failed: $e',
+          ),
+        );
+      }
+    } on PlatformException catch (e) {
+      if (fullResponseBuffer.isEmpty) {
+        logs.remove(agentMsg);
+        _log(ChatMessage.error(AiService.messageForPlatformException(e)));
       }
     } catch (e) {
       if (fullResponseBuffer.isEmpty) {
@@ -275,8 +301,14 @@ class TaskExecutor extends ChangeNotifier {
   /// Executes [goal]. When [telegramChatId] is set, completion (with a
   /// screenshot) is reported back through [onTaskFinished].
   Future<TaskStatus> executeTask(String goal, {String? telegramChatId}) async {
-    if (isBusy) {
-      _log(ChatMessage.error('Another task is already running.'));
+    if (isBusy || _chatBusy) {
+      _log(
+        ChatMessage.error(
+          isBusy
+              ? 'Another task is already running.'
+              : 'A chat reply is still running. Wait for it to finish before starting the agent.',
+        ),
+      );
       return TaskStatus.failed;
     }
     final settings = SettingsService.instance;
@@ -356,6 +388,10 @@ class TaskExecutor extends ChangeNotifier {
 
       // 3. AI loop.
       status = await _aiLoop(goal, settings);
+      return status;
+    } on PlatformException catch (e) {
+      _log(ChatMessage.error(AiService.messageForPlatformException(e)));
+      status = TaskStatus.failed;
       return status;
     } catch (e) {
       _log(ChatMessage.error('Execution error: $e'));
@@ -459,7 +495,15 @@ class TaskExecutor extends ChangeNotifier {
         );
       } on AiException catch (e) {
         if (_cancelRequested) return TaskStatus.cancelled;
-        _log(ChatMessage.error('AI request failed: $e'));
+        _log(
+          ChatMessage.error(
+            e.localFailure ? e.message : 'AI request failed: $e',
+          ),
+        );
+        return TaskStatus.failed;
+      } on PlatformException catch (e) {
+        if (_cancelRequested) return TaskStatus.cancelled;
+        _log(ChatMessage.error(AiService.messageForPlatformException(e)));
         return TaskStatus.failed;
       }
 

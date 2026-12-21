@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 
 import 'app.dart';
 import 'overlay/overlay_app.dart';
 import 'services/calendar_reminder_service.dart';
+import 'services/diagnostic_report.dart';
 import 'services/hermes_evolution_service.dart';
 import 'services/jarvis_service.dart';
 import 'services/native_bridge_service.dart';
@@ -20,6 +22,7 @@ import 'services/todo_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  _installCrashDiagnostics();
   NativeBridgeService.instance.init();
 
   final settings = SettingsService.instance;
@@ -40,6 +43,26 @@ Future<void> main() async {
   _wireOverlayCommands(executor);
 
   runApp(const PrivateAgentApp());
+}
+
+/// Keeps the latest redacted Flutter error for the diagnostics export.
+/// The previous handlers still run, so a real Dart failure is not hidden.
+void _installCrashDiagnostics() {
+  final previousFlutterOnError = FlutterError.onError;
+  FlutterError.onError = (FlutterErrorDetails details) {
+    DiagnosticReport.recordFlutterError(details.exception, details.stack);
+    if (previousFlutterOnError != null) {
+      previousFlutterOnError(details);
+    } else {
+      FlutterError.presentError(details);
+    }
+  };
+
+  final previousPlatformOnError = PlatformDispatcher.instance.onError;
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    DiagnosticReport.recordFlutterError(error, stack);
+    return previousPlatformOnError?.call(error, stack) ?? false;
+  };
 }
 
 /// Telegram bot -> task executor wiring.

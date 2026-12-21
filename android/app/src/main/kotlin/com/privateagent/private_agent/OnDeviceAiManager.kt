@@ -55,6 +55,9 @@ class OnDeviceAiManager(context: Context) :
         private const val INFERENCE_TIMEOUT_MS = 120_000L
         private const val MAX_PENDING_INFERENCES = 4
         private const val MAX_LOCAL_OUTPUT_TOKENS = 512
+        private const val MAX_ENGINE_CONTEXT_TOKENS = 2048
+        private const val VERIFIED_FINGERPRINTS_KEY = "verified_model_fingerprints"
+        private const val MIB = 1024L * 1024L
 
         private data class ModelVariant(
             val id: String,
@@ -132,6 +135,19 @@ class OnDeviceAiManager(context: Context) :
         )
     }
 
+    private class OnDeviceAiException(
+        val code: String,
+        message: String
+    ) : Exception(message)
+
+    private data class MemorySnapshot(
+        val availMem: Long,
+        val totalMem: Long,
+        val threshold: Long,
+        val lowMemory: Boolean,
+        val known: Boolean
+    )
+
     private class InferenceRequest(
         val id: String,
         val result: MethodChannel.Result,
@@ -207,6 +223,8 @@ class OnDeviceAiManager(context: Context) :
 
     @Volatile private var engine: Engine? = null
     @Volatile private var engineModelId: String? = null
+    @Volatile private var engineSupportsVision = false
+    @Volatile private var engineSupportsAudio = false
     @Volatile private var activeBackend = "not loaded"
     @Volatile private var lastError: String? = null
     @Volatile private var verifiedModelFingerprint: String? = null
@@ -257,6 +275,7 @@ class OnDeviceAiManager(context: Context) :
         } catch (_: Exception) {
             0L
         }
+        val memory = readMemorySnapshot()
         val variant = selectedVariant
         val currentModelFile = modelFile(variant)
         val options = MODEL_VARIANTS.map { item ->
@@ -269,10 +288,7 @@ class OnDeviceAiManager(context: Context) :
                 "licenseName" to item.licenseName,
                 "licenseUrl" to item.licenseUrl,
                 "modelCardUrl" to item.modelCardUrl,
-                "integrityVerified" to (
-                    file.isFile &&
-                        verifiedModelFingerprint == modelFingerprint(file)
-                    ),
+                "integrityVerified" to isModelVerified(file),
                 "installed" to (file.isFile && file.length() >= item.minimumBytes),
                 "sizeBytes" to if (file.isFile) file.length() else 0L,
                 "requiredFreeBytes" to item.requiredFreeBytes,
@@ -292,6 +308,8 @@ class OnDeviceAiManager(context: Context) :
             "deviceProfileName" to deviceProfileName(),
             "deviceRamBytes" to totalRamBytes,
             "deviceRamMb" to if (totalRamBytes > 0L) totalRamBytes / (1024L * 1024L) else 0L,
+            "availMemMb" to if (memory.known) memory.availMem / (1024L * 1024L) else 0L,
+            "lowMemory" to memory.lowMemory,
             "supportsVision" to variant.supportsVision,
             "supportsAudio" to variant.supportsAudio,
             "modelName" to variant.name,
@@ -301,10 +319,7 @@ class OnDeviceAiManager(context: Context) :
                 currentModelFile.isFile && currentModelFile.length() >= variant.minimumBytes
                 ),
             "modelInstalled" to (currentModelFile.isFile && currentModelFile.length() >= variant.minimumBytes),
-            "modelIntegrityVerified" to (
-                currentModelFile.isFile &&
-                    verifiedModelFingerprint == modelFingerprint(currentModelFile)
-                ),
+            "modelIntegrityVerified" to isModelVerified(currentModelFile),
             "modelSizeBytes" to if (currentModelFile.isFile) currentModelFile.length() else 0L,
             "minimumModelBytes" to variant.minimumBytes,
             "downloadSizeLabel" to variant.downloadSizeLabel,
@@ -352,9 +367,11 @@ class OnDeviceAiManager(context: Context) :
                 lastError = null
                 modelPreferences.edit().putString(SELECTED_MODEL_KEY, variant.id).apply()
                 mainHandler.post { result.success(statusSnapshot()) }
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
+                val failure = failureFor(error)
+                lastError = failure.message
                 mainHandler.post {
-                    result.error("MODEL_SELECTION_FAILED", error.message, null)
+                    result.error(failure.code, failure.message, null)
                 }
             }
         }
@@ -536,19 +553,47 @@ class OnDeviceAiManager(context: Context) :
     private fun modelFingerprint(file: File): String =
         "${file.absolutePath}:${file.length()}:${file.lastModified()}"
 
+    private fun verifiedFingerprints(): Set<String> =
+        modelPreferences.getStringSet(VERIFIED_FINGERPRINTS_KEY, emptySet()).orEmpty()
+
+    private fun isFingerprintVerified(fingerprint: String): Boolean {
+        if (verifiedModelFingerprint == fingerprint) return true
+        if (!verifiedFingerprints().contains(fingerprint)) return false
+        verifiedModelFingerprint = fingerprint
+        return true
+    }
+
+    private fun isModelVerified(file: File): Boolean {
+        if (!file.isFile) return false
+        return isFingerprintVerified(modelFingerprint(file))
+    }
+
     private fun rememberVerifiedModel(file: File) {
-        verifiedModelFingerprint = modelFingerprint(file)
+        val fingerprint = modelFingerprint(file)
+        verifiedModelFingerprint = fingerprint
+        val updated = verifiedFingerprints().toMutableSet()
+        updated.add(fingerprint)
+        modelPreferences.edit().putStringSet(VERIFIED_FINGERPRINTS_KEY, updated).apply()
+    }
+
+    private fun forgetVerifiedModel(file: File) {
+        val prefix = "${file.absolutePath}:"
+        if (verifiedModelFingerprint?.startsWith(prefix) == true) {
+            verifiedModelFingerprint = null
+        }
+        val updated = verifiedFingerprints().filterNot { it.startsWith(prefix) }.toSet()
+        modelPreferences.edit().putStringSet(VERIFIED_FINGERPRINTS_KEY, updated).apply()
     }
 
     private fun verifyModelIntegrity(variant: ModelVariant, file: File): Boolean {
         if (!file.isFile || file.length() < variant.minimumBytes) return false
         val fingerprint = modelFingerprint(file)
-        if (verifiedModelFingerprint == fingerprint) return true
+        if (isFingerprintVerified(fingerprint)) return true
         val valid = sha256(file).equals(variant.sha256, ignoreCase = true)
         if (valid) {
-            verifiedModelFingerprint = fingerprint
+            rememberVerifiedModel(file)
         } else {
-            verifiedModelFingerprint = null
+            forgetVerifiedModel(file)
         }
         return valid
     }
@@ -651,7 +696,25 @@ class OnDeviceAiManager(context: Context) :
                     )
                 }
 
-                val activeEngine = ensureEngine(variant, currentModelFile)
+                val needsVision = imageBase64.isNotEmpty()
+                val needsAudio = audioBase64.isNotEmpty()
+                val loadedEngineCanServe = engine != null &&
+                    engineModelId == variant.id &&
+                    (!needsVision || engineSupportsVision) &&
+                    (!needsAudio || engineSupportsAudio)
+                // Stop before LiteRT-LM allocates when free RAM cannot hold the
+                // selected model. totalMem alone misses a 3.66 GB E4B load on
+                // a device that only has about 3.16 GB available. A model that
+                // is already loaded does not allocate again for a text turn.
+                if (!loadedEngineCanServe) {
+                    assertSufficientFreeRam(variant)
+                }
+                val activeEngine = ensureEngine(
+                    variant,
+                    currentModelFile,
+                    needsVision,
+                    needsAudio
+                )
                 val initialMessages = rawHistory.mapNotNull { entry ->
                     val item = entry as? Map<*, *> ?: return@mapNotNull null
                     val role = item["role"]?.toString()
@@ -709,13 +772,18 @@ class OnDeviceAiManager(context: Context) :
                 }
 
                 completeInferenceRequest(request, response = response)
-            } catch (error: Exception) {
-                lastError = error.message ?: "On-device inference failed."
-                completeInferenceRequest(
-                    request,
-                    "ON_DEVICE_AI_FAILED",
-                    lastError ?: "On-device inference failed."
-                )
+            } catch (error: Throwable) {
+                val failure = failureFor(error, userMessage)
+                lastError = failure.message
+                if (engine == null) {
+                    initializingModelId = null
+                    modelState = if (failure.code == "ON_DEVICE_INSUFFICIENT_RAM") {
+                        "unavailable"
+                    } else {
+                        "faulted"
+                    }
+                }
+                completeInferenceRequest(request, failure.code, failure.message)
             } finally {
                 finishInferenceRequest(request)
             }
@@ -799,9 +867,17 @@ class OnDeviceAiManager(context: Context) :
         mainHandler.post { eventSink?.success(payload) }
     }
 
-    private fun ensureEngine(variant: ModelVariant, modelFile: File): Engine {
+    private fun ensureEngine(
+        variant: ModelVariant,
+        modelFile: File,
+        needsVision: Boolean,
+        needsAudio: Boolean
+    ): Engine {
         engine?.let {
-            if (engineModelId == variant.id) return it
+            val reusable = engineModelId == variant.id &&
+                (!needsVision || engineSupportsVision) &&
+                (!needsAudio || engineSupportsAudio)
+            if (reusable) return it
             closeEngine()
         }
 
@@ -809,90 +885,197 @@ class OnDeviceAiManager(context: Context) :
         modelState = "preparing"
         initializingModelId = variant.id
         val cachePath = appContext.cacheDir.absolutePath
+        assertSufficientFreeRam(variant)
 
         // The compact 360M profile intentionally uses CPU with two threads and
         // does not initialize GPU/vision/audio delegates on 4GB-class tablets.
         if (!variant.supportsVision && !variant.supportsAudio) {
-            val compactEngine = Engine(
-                EngineConfig(
-                    modelPath = modelFile.absolutePath,
-                    backend = Backend.CPU(threadCount = 2),
-                    maxNumTokens = 2048,
-                    cacheDir = cachePath
-                )
+            val compactEngine = openEngine(
+                modelFile = modelFile,
+                cachePath = cachePath,
+                backend = Backend.CPU(threadCount = 2),
+                needsVision = false,
+                needsAudio = false,
+                accelerated = false
             )
             try {
                 compactEngine.initialize()
-                engine = compactEngine
-                engineModelId = variant.id
-                modelState = "loaded"
-                initializingModelId = null
-                lastModelLoadDurationMs = SystemClock.elapsedRealtime() - loadStartedAt
-                activeBackend = "CPU (2 Threads · RAM-sparend, Text)"
-                lastError = null
+                rememberLoadedEngine(
+                    compactEngine,
+                    variant.id,
+                    needsVision = false,
+                    needsAudio = false,
+                    loadStartedAt = loadStartedAt,
+                    backendLabel = "CPU (2 Threads · RAM-sparend, nur Text)"
+                )
                 return compactEngine
-            } catch (error: Exception) {
-                modelState = "faulted"
-                initializingModelId = null
-                lastModelLoadDurationMs = SystemClock.elapsedRealtime() - loadStartedAt
-                lastError = "Compact CPU model initialization failed: ${error.message}"
-                throw IllegalStateException(lastError, error)
+            } catch (error: Throwable) {
+                markEngineFaulted(loadStartedAt, error)
+                throw failureFor(error)
             }
         }
 
-        val gpuEngine = Engine(
-            EngineConfig(
-                modelPath = modelFile.absolutePath,
-                backend = Backend.GPU(),
-                visionBackend = Backend.GPU(),
-                audioBackend = Backend.CPU(),
-                maxNumImages = 1,
-                cacheDir = cachePath
-            )
+        val gpuEngine = openEngine(
+            modelFile = modelFile,
+            cachePath = cachePath,
+            backend = Backend.GPU(),
+            needsVision = needsVision,
+            needsAudio = needsAudio,
+            accelerated = true
         )
         try {
             gpuEngine.initialize()
-            engine = gpuEngine
-            engineModelId = variant.id
-            modelState = "loaded"
-            initializingModelId = null
-            lastModelLoadDurationMs = SystemClock.elapsedRealtime() - loadStartedAt
-            activeBackend = "GPU (vision GPU, audio CPU)"
-            lastError = null
-            return gpuEngine
-        } catch (gpuError: Exception) {
-            // LiteRT-LM engines whose initialization failed must not be closed.
-            // Fall back to the CPU backend and keep all future operations on this
-            // same single-thread executor.
-            val cpuEngine = Engine(
-                EngineConfig(
-                    modelPath = modelFile.absolutePath,
-                    backend = Backend.CPU(),
-                    visionBackend = Backend.CPU(),
-                    audioBackend = Backend.CPU(),
-                    maxNumImages = 1,
-                    cacheDir = cachePath
+            rememberLoadedEngine(
+                gpuEngine,
+                variant.id,
+                needsVision = needsVision,
+                needsAudio = needsAudio,
+                loadStartedAt = loadStartedAt,
+                backendLabel = backendLabel(
+                    cpu = false,
+                    needsVision = needsVision,
+                    needsAudio = needsAudio
                 )
+            )
+            return gpuEngine
+        } catch (gpuError: Throwable) {
+            // A failed GPU init can already have reserved a large native heap.
+            // LiteRT-LM engines whose initialization failed must not be closed.
+            // Do not allocate a second full engine after OOM, and re-check free
+            // RAM before the CPU fallback instead of allocating blindly.
+            if (gpuError is OutOfMemoryError || gpuError is OnDeviceAiException) {
+                markEngineFaulted(loadStartedAt, gpuError)
+                throw failureFor(gpuError)
+            }
+            val memoryAfterGpuFailure = readMemorySnapshot()
+            if (!hasSufficientFreeRam(variant, memoryAfterGpuFailure)) {
+                val failure = OnDeviceAiException(
+                    "ON_DEVICE_INSUFFICIENT_RAM",
+                    insufficientRamMessage(variant, memoryAfterGpuFailure)
+                )
+                markEngineFaulted(loadStartedAt, failure)
+                throw failure
+            }
+            val cpuEngine = openEngine(
+                modelFile = modelFile,
+                cachePath = cachePath,
+                backend = Backend.CPU(),
+                needsVision = needsVision,
+                needsAudio = needsAudio,
+                accelerated = false
             )
             try {
                 cpuEngine.initialize()
-                engine = cpuEngine
-                engineModelId = variant.id
-                modelState = "loaded"
-                initializingModelId = null
-                lastModelLoadDurationMs = SystemClock.elapsedRealtime() - loadStartedAt
-                activeBackend = "CPU (text, vision and audio)"
+                rememberLoadedEngine(
+                    cpuEngine,
+                    variant.id,
+                    needsVision = needsVision,
+                    needsAudio = needsAudio,
+                    loadStartedAt = loadStartedAt,
+                    backendLabel = backendLabel(
+                        cpu = true,
+                        needsVision = needsVision,
+                        needsAudio = needsAudio
+                    )
+                )
                 lastError = "GPU backend unavailable; using CPU."
                 return cpuEngine
-            } catch (cpuError: Exception) {
-                modelState = "faulted"
-                initializingModelId = null
-                lastModelLoadDurationMs = SystemClock.elapsedRealtime() - loadStartedAt
-                lastError = "GPU initialization failed: ${gpuError.message}; " +
-                    "CPU initialization failed: ${cpuError.message}"
-                throw IllegalStateException(lastError, cpuError)
+            } catch (cpuError: Throwable) {
+                markEngineFaulted(loadStartedAt, cpuError)
+                throw failureFor(cpuError)
             }
         }
+    }
+
+    /**
+     * Vision and audio backends are initialized only for a request that
+     * actually carries that media. Text prompts keep the smaller text engine.
+     * Context is capped the same way as the compact profile.
+     */
+    private fun openEngine(
+        modelFile: File,
+        cachePath: String,
+        backend: Backend,
+        needsVision: Boolean,
+        needsAudio: Boolean,
+        accelerated: Boolean
+    ): Engine {
+        val config = when {
+            needsVision && needsAudio -> EngineConfig(
+                modelPath = modelFile.absolutePath,
+                backend = backend,
+                visionBackend = if (accelerated) Backend.GPU() else Backend.CPU(),
+                audioBackend = Backend.CPU(),
+                maxNumImages = 1,
+                maxNumTokens = MAX_ENGINE_CONTEXT_TOKENS,
+                cacheDir = cachePath
+            )
+            needsVision -> EngineConfig(
+                modelPath = modelFile.absolutePath,
+                backend = backend,
+                visionBackend = if (accelerated) Backend.GPU() else Backend.CPU(),
+                maxNumImages = 1,
+                maxNumTokens = MAX_ENGINE_CONTEXT_TOKENS,
+                cacheDir = cachePath
+            )
+            needsAudio -> EngineConfig(
+                modelPath = modelFile.absolutePath,
+                backend = backend,
+                audioBackend = Backend.CPU(),
+                maxNumTokens = MAX_ENGINE_CONTEXT_TOKENS,
+                cacheDir = cachePath
+            )
+            else -> EngineConfig(
+                modelPath = modelFile.absolutePath,
+                backend = backend,
+                maxNumTokens = MAX_ENGINE_CONTEXT_TOKENS,
+                cacheDir = cachePath
+            )
+        }
+        return Engine(config)
+    }
+
+    private fun rememberLoadedEngine(
+        loaded: Engine,
+        modelId: String,
+        needsVision: Boolean,
+        needsAudio: Boolean,
+        loadStartedAt: Long,
+        backendLabel: String
+    ) {
+        engine = loaded
+        engineModelId = modelId
+        engineSupportsVision = needsVision
+        engineSupportsAudio = needsAudio
+        modelState = "loaded"
+        initializingModelId = null
+        lastModelLoadDurationMs = SystemClock.elapsedRealtime() - loadStartedAt
+        activeBackend = backendLabel
+        lastError = null
+    }
+
+    private fun markEngineFaulted(loadStartedAt: Long, error: Throwable) {
+        modelState = "faulted"
+        initializingModelId = null
+        engineSupportsVision = false
+        engineSupportsAudio = false
+        lastModelLoadDurationMs = SystemClock.elapsedRealtime() - loadStartedAt
+        lastError = failureFor(error).message
+    }
+
+    private fun backendLabel(
+        cpu: Boolean,
+        needsVision: Boolean,
+        needsAudio: Boolean
+    ): String {
+        val device = if (cpu) "CPU" else "GPU"
+        val media = when {
+            needsVision && needsAudio -> "Text, Bild und Audio"
+            needsVision -> "Text und Bild"
+            needsAudio -> "Text und Audio"
+            else -> "nur Text"
+        }
+        return "$device ($media)"
     }
 
     private fun unloadModel(result: MethodChannel.Result) {
@@ -900,9 +1083,11 @@ class OnDeviceAiManager(context: Context) :
             try {
                 closeEngine()
                 mainHandler.post { result.success(statusSnapshot()) }
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
+                val failure = failureFor(error)
+                lastError = failure.message
                 mainHandler.post {
-                    result.error("MODEL_UNLOAD_FAILED", error.message, null)
+                    result.error(failure.code, failure.message, null)
                 }
             }
         }
@@ -919,11 +1104,13 @@ class OnDeviceAiManager(context: Context) :
                     throw IllegalStateException("Could not delete the installed model.")
                 }
                 if (partial.exists()) partial.delete()
-                verifiedModelFingerprint = null
+                forgetVerifiedModel(target)
                 mainHandler.post { result.success(statusSnapshot()) }
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
+                val failure = failureFor(error)
+                lastError = failure.message
                 mainHandler.post {
-                    result.error("MODEL_DELETE_FAILED", error.message, null)
+                    result.error(failure.code, failure.message, null)
                 }
             }
         }
@@ -933,17 +1120,131 @@ class OnDeviceAiManager(context: Context) :
         val current = engine
         engine = null
         engineModelId = null
+        engineSupportsVision = false
+        engineSupportsAudio = false
         initializingModelId = null
         modelState = "idle"
         activeBackend = "not loaded"
         current?.close()
     }
 
+    private fun readMemorySnapshot(): MemorySnapshot {
+        return try {
+            val manager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val memoryInfo = ActivityManager.MemoryInfo()
+            manager.getMemoryInfo(memoryInfo)
+            MemorySnapshot(
+                availMem = memoryInfo.availMem,
+                totalMem = memoryInfo.totalMem,
+                threshold = memoryInfo.threshold,
+                lowMemory = memoryInfo.lowMemory,
+                known = memoryInfo.totalMem > 0L
+            )
+        } catch (_: Throwable) {
+            MemorySnapshot(
+                availMem = 0L,
+                totalMem = 0L,
+                threshold = 0L,
+                lowMemory = true,
+                known = false
+            )
+        }
+    }
+
+    /**
+     * Free RAM required before a cold engine allocation. E4B's artifact is
+     * about 3.66 GB, so a device with only about 3.16 GB available must abort
+     * before LiteRT-LM is constructed.
+     */
+    private fun minimumAvailableRamBytes(variant: ModelVariant): Long = when (variant.id) {
+        "gemma4_e4b" -> 4L * GIB
+        "gemma4_e2b" -> 3L * GIB
+        else -> 768L * MIB
+    }
+
+    private fun hasSufficientFreeRam(variant: ModelVariant, memory: MemorySnapshot): Boolean {
+        if (!memory.known || memory.lowMemory) return false
+        if (memory.threshold > 0L && memory.availMem <= memory.threshold) return false
+        val floor = minimumAvailableRamBytes(variant) + memory.threshold.coerceAtLeast(0L)
+        return memory.availMem >= floor
+    }
+
+    private fun assertSufficientFreeRam(variant: ModelVariant) {
+        val memory = readMemorySnapshot()
+        if (hasSufficientFreeRam(variant, memory)) return
+        throw OnDeviceAiException(
+            "ON_DEVICE_INSUFFICIENT_RAM",
+            insufficientRamMessage(variant, memory)
+        )
+    }
+
+    private fun insufficientRamMessage(variant: ModelVariant, memory: MemorySnapshot): String {
+        val availMb = if (memory.known) memory.availMem / (1024L * 1024L) else -1L
+        val requiredMb = minimumAvailableRamBytes(variant) / (1024L * 1024L)
+        val hint = when (variant.id) {
+            "gemma4_e4b" -> "Bitte ein kleineres Modell wählen: Gemma 4 E2B oder SmolLM2 360M."
+            "gemma4_e2b" -> "Bitte das kleinere Modell SmolLM2 360M wählen."
+            else -> "Bitte andere Apps schließen und SmolLM2 360M erneut versuchen."
+        }
+        val availText = if (availMb >= 0L) "$availMb MB" else "unbekannt"
+        return "Nicht genug freier Arbeitsspeicher für ${variant.name} " +
+            "(frei: $availText, benötigt mindestens $requiredMb MB, lowMemory=${memory.lowMemory}). " +
+            "$hint Es erfolgt kein Wechsel zu einem Cloud-Modell."
+    }
+
+    private fun failureFor(error: Throwable, prompt: String = ""): OnDeviceAiException {
+        if (error is OnDeviceAiException) return error
+        if (error is OutOfMemoryError) {
+            return OnDeviceAiException(
+                "ON_DEVICE_OOM",
+                "Der lokale Modell-Lauf ist wegen Speichermangel abgebrochen (OutOfMemoryError). " +
+                    "Bitte ein kleineres Modell wählen: Gemma 4 E2B oder SmolLM2 360M. " +
+                    "Es erfolgt kein Wechsel zu einem Cloud-Modell."
+            )
+        }
+        if (error is UnsatisfiedLinkError || error is Error) {
+            return OnDeviceAiException(
+                "ON_DEVICE_AI_FAILED",
+                "Die lokale Inferenz ist fehlgeschlagen (${error.javaClass.simpleName}). " +
+                    "Es erfolgt kein Wechsel zu einem Cloud-Modell."
+            )
+        }
+        val raw = error.message?.trim().orEmpty()
+        val leakedPrompt = prompt.length >= 12 && raw.contains(prompt)
+        val detail = if (raw.isEmpty() || leakedPrompt) {
+            error.javaClass.simpleName
+        } else {
+            sanitizePublicError(raw)
+        }
+        return OnDeviceAiException(
+            "ON_DEVICE_AI_FAILED",
+            "Die lokale Inferenz ist fehlgeschlagen ($detail). " +
+                "Es erfolgt kein Wechsel zu einem Cloud-Modell."
+        )
+    }
+
+    private fun sanitizePublicError(raw: String): String {
+        var text = raw
+            .replace(Regex("[\\w.+-]+@[\\w-]+\\.[\\w.-]+"), "[redacted]")
+            .replace(
+                Regex("(?i)(api[_-]?key|token|secret|password|authorization|bearer)\\s*[:=]\\s*\\S+"),
+                "[redacted]"
+            )
+            .replace(Regex("\\b(?:sk|ghp|gho|ghs|xox[bap]|AIza)[-_A-Za-z0-9]{16,}\\b"), "[redacted]")
+            .replace(Regex("\\b[A-Za-z0-9_\\-]{32,}\\b"), "[redacted]")
+            .replace(Regex("[\\r\\n\\t]+"), " ")
+            .trim()
+        if (text.length > 180) {
+            text = text.substring(0, 180) + "…"
+        }
+        return text
+    }
+
     fun shutdown() {
         inferenceExecutor.execute {
             try {
                 closeEngine()
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             } finally {
                 inferenceExecutor.shutdown()
             }

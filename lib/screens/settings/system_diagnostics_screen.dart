@@ -74,6 +74,7 @@ class _SystemDiagnosticsScreenState extends State<SystemDiagnosticsScreen>
 
   Future<void> _export(AppLocalizations strings) async {
     final status = _accessibility;
+    await DiagnosticReport.refreshProcessExitReasons();
     final report = DiagnosticReport.build({
       'device': _device,
       'localModel': _model,
