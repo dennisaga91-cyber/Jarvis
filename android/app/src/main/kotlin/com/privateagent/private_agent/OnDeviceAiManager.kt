@@ -58,6 +58,22 @@ class OnDeviceAiManager(context: Context) :
         private const val MAX_ENGINE_CONTEXT_TOKENS = 2048
         private const val VERIFIED_FINGERPRINTS_KEY = "verified_model_fingerprints"
         private const val MIB = 1024L * 1024L
+        private const val CRASH_PREFS = "jarvis_crash_diagnostics"
+
+        @Volatile
+        private var sharedInstance: OnDeviceAiManager? = null
+
+        fun shared(context: Context): OnDeviceAiManager {
+            val existing = sharedInstance
+            if (existing != null && !existing.shutdownRequested) return existing
+            synchronized(this) {
+                val again = sharedInstance
+                if (again != null && !again.shutdownRequested) return again
+                return OnDeviceAiManager(context.applicationContext).also {
+                    sharedInstance = it
+                }
+            }
+        }
 
         private data class ModelVariant(
             val id: String,
@@ -145,7 +161,10 @@ class OnDeviceAiManager(context: Context) :
         val totalMem: Long,
         val threshold: Long,
         val lowMemory: Boolean,
-        val known: Boolean
+        val known: Boolean,
+        val nativeHeapAllocated: Long,
+        val javaHeapUsed: Long,
+        val javaHeapMax: Long
     )
 
     private class InferenceRequest(
@@ -232,6 +251,9 @@ class OnDeviceAiManager(context: Context) :
     @Volatile private var modelState = "idle"
     @Volatile private var initializingModelId: String? = null
     @Volatile private var lastModelLoadDurationMs: Long? = null
+    @Volatile private var lastSuccessfulStep: String = "idle"
+    @Volatile var shutdownRequested: Boolean = false
+        private set
 
     private val selectedVariant: ModelVariant
         get() = MODEL_VARIANTS.firstOrNull { it.id == selectedModelId }
@@ -246,6 +268,7 @@ class OnDeviceAiManager(context: Context) :
     fun attach(messenger: BinaryMessenger) {
         MethodChannel(messenger, METHOD_CHANNEL).setMethodCallHandler(this)
         EventChannel(messenger, EVENT_CHANNEL).setStreamHandler(this)
+        recordBreadcrumb("manager_attached")
     }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
@@ -310,6 +333,10 @@ class OnDeviceAiManager(context: Context) :
             "deviceRamMb" to if (totalRamBytes > 0L) totalRamBytes / (1024L * 1024L) else 0L,
             "availMemMb" to if (memory.known) memory.availMem / (1024L * 1024L) else 0L,
             "lowMemory" to memory.lowMemory,
+            "nativeHeapAllocatedMb" to memory.nativeHeapAllocated / (1024L * 1024L),
+            "javaHeapUsedMb" to memory.javaHeapUsed / (1024L * 1024L),
+            "javaHeapMaxMb" to memory.javaHeapMax / (1024L * 1024L),
+            "lastSuccessfulStep" to lastSuccessfulStep,
             "supportsVision" to variant.supportsVision,
             "supportsAudio" to variant.supportsAudio,
             "modelName" to variant.name,
@@ -666,6 +693,7 @@ class OnDeviceAiManager(context: Context) :
                 return@execute
             }
             emitInferenceTelemetry(request, "started")
+            recordBreadcrumb("generate_started")
             try {
                 val variant = selectedVariant
                 val currentModelFile = modelFile(variant)
@@ -719,12 +747,14 @@ class OnDeviceAiManager(context: Context) :
                     NextInferenceStep.ReuseLoadedEngine,
                     NextInferenceStep.AllocateAfterRamCheck -> Unit
                 }
+                recordBreadcrumb("engine_prepare")
                 val activeEngine = ensureEngine(
                     variant,
                     currentModelFile,
                     needsVision,
                     needsAudio
                 )
+                recordBreadcrumb("engine_ready")
                 val initialMessages = rawHistory.mapNotNull { entry ->
                     val item = entry as? Map<*, *> ?: return@mapNotNull null
                     val role = item["role"]?.toString()
@@ -767,6 +797,7 @@ class OnDeviceAiManager(context: Context) :
                 }
                 mediaContents.add(Content.Text(userMessage))
 
+                recordBreadcrumb("inference_started")
                 val conversation = activeEngine.createConversation(config)
                 // LiteRT-LM 0.21.0 returns the completed answer through Message.toString().
                 // Image/audio bytes are consumed on-device and are never uploaded.
@@ -781,6 +812,7 @@ class OnDeviceAiManager(context: Context) :
                     throw IllegalStateException("The on-device model returned an empty response.")
                 }
 
+                recordBreadcrumb("inference_completed")
                 completeInferenceRequest(request, response = response)
             } catch (error: Throwable) {
                 if (!OnDeviceInferenceGuard.isRecoverable(error)) throw error
@@ -800,6 +832,7 @@ class OnDeviceAiManager(context: Context) :
                     }
                 }
                 lastError = failure.message
+                recordBreadcrumb("generate_failed", failure.code)
                 completeInferenceRequest(request, failure.code, failure.message)
             } finally {
                 finishInferenceRequest(request)
@@ -925,6 +958,7 @@ class OnDeviceAiManager(context: Context) :
                 return compactEngine
             } catch (error: Throwable) {
                 if (!OnDeviceInferenceGuard.isRecoverable(error)) throw error
+                runProtectedEngineClose { compactEngine.close() }
                 markEngineFaulted(loadStartedAt, error)
                 throw failureFor(error)
             }
@@ -960,9 +994,11 @@ class OnDeviceAiManager(context: Context) :
             // Do not allocate a second full engine after OOM, and re-check free
             // RAM before the CPU fallback instead of allocating blindly.
             if (gpuError is OutOfMemoryError || gpuError is OnDeviceAiException) {
+                runProtectedEngineClose { gpuEngine.close() }
                 markEngineFaulted(loadStartedAt, gpuError)
                 throw failureFor(gpuError)
             }
+            runProtectedEngineClose { gpuEngine.close() }
             val memoryAfterGpuFailure = readMemorySnapshot()
             if (!hasSufficientFreeRam(variant, memoryAfterGpuFailure)) {
                 val failure = OnDeviceAiException(
@@ -998,6 +1034,7 @@ class OnDeviceAiManager(context: Context) :
                 return cpuEngine
             } catch (cpuError: Throwable) {
                 if (!OnDeviceInferenceGuard.isRecoverable(cpuError)) throw cpuError
+                runProtectedEngineClose { cpuEngine.close() }
                 markEngineFaulted(loadStartedAt, cpuError)
                 throw failureFor(cpuError)
             }
@@ -1069,9 +1106,12 @@ class OnDeviceAiManager(context: Context) :
         lastModelLoadDurationMs = SystemClock.elapsedRealtime() - loadStartedAt
         activeBackend = backendLabel
         lastError = null
+        recordBreadcrumb("engine_loaded")
     }
 
     private fun markEngineFaulted(loadStartedAt: Long, error: Throwable) {
+        engine = null
+        engineModelId = null
         modelState = "faulted"
         initializingModelId = null
         engineSupportsVision = false
@@ -1172,7 +1212,21 @@ class OnDeviceAiManager(context: Context) :
         initializingModelId = null
         modelState = "idle"
         activeBackend = "not loaded"
-        current?.close()
+        if (current != null) {
+            runProtectedEngineClose { current.close() }
+        }
+        recordBreadcrumb("engine_closed")
+    }
+
+    fun releaseEngine() {
+        if (shutdownRequested) return
+        inferenceExecutor.execute {
+            try {
+                closeEngine()
+            } catch (error: Throwable) {
+                if (!OnDeviceInferenceGuard.isRecoverable(error)) throw error
+            }
+        }
     }
 
     private fun readMemorySnapshot(): MemorySnapshot {
@@ -1180,12 +1234,16 @@ class OnDeviceAiManager(context: Context) :
             val manager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             val memoryInfo = ActivityManager.MemoryInfo()
             manager.getMemoryInfo(memoryInfo)
+            val runtime = Runtime.getRuntime()
             MemorySnapshot(
                 availMem = memoryInfo.availMem,
                 totalMem = memoryInfo.totalMem,
                 threshold = memoryInfo.threshold,
                 lowMemory = memoryInfo.lowMemory,
-                known = memoryInfo.totalMem > 0L
+                known = memoryInfo.totalMem > 0L,
+                nativeHeapAllocated = android.os.Debug.getNativeHeapAllocatedSize(),
+                javaHeapUsed = runtime.totalMemory() - runtime.freeMemory(),
+                javaHeapMax = runtime.maxMemory()
             )
         } catch (error: Throwable) {
             if (!OnDeviceInferenceGuard.isRecoverable(error)) throw error
@@ -1194,7 +1252,10 @@ class OnDeviceAiManager(context: Context) :
                 totalMem = 0L,
                 threshold = 0L,
                 lowMemory = true,
-                known = false
+                known = false,
+                nativeHeapAllocated = 0L,
+                javaHeapUsed = 0L,
+                javaHeapMax = 0L
             )
         }
     }
@@ -1290,6 +1351,7 @@ class OnDeviceAiManager(context: Context) :
     }
 
     fun shutdown() {
+        shutdownRequested = true
         inferenceExecutor.execute {
             try {
                 closeEngine()
@@ -1300,6 +1362,43 @@ class OnDeviceAiManager(context: Context) :
             }
         }
         downloadExecutor.shutdown()
+    }
+
+    private fun recordBreadcrumb(step: String, error: String? = null) {
+        lastSuccessfulStep = if (error == null) step else lastSuccessfulStep
+        try {
+            val memory = readMemorySnapshot()
+            appContext.getSharedPreferences(CRASH_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putLong("timestamp", System.currentTimeMillis())
+                .putString("modelId", selectedModelId)
+                .putString("runtime", "LiteRT-LM")
+                .putString("lastStep", step)
+                .putString("errorClass", error ?: "")
+                .putLong("availMem", memory.availMem)
+                .putLong("totalMem", memory.totalMem)
+                .putLong("nativeHeap", memory.nativeHeapAllocated)
+                .putLong("javaHeapUsed", memory.javaHeapUsed)
+                .putString("modelState", modelState)
+                .apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun lastBreadcrumb(): Map<String, Any?> {
+        val prefs = appContext.getSharedPreferences(CRASH_PREFS, Context.MODE_PRIVATE)
+        return mapOf(
+            "timestamp" to prefs.getLong("timestamp", 0L),
+            "modelId" to prefs.getString("modelId", null),
+            "runtime" to prefs.getString("runtime", "LiteRT-LM"),
+            "lastStep" to prefs.getString("lastStep", null),
+            "errorClass" to prefs.getString("errorClass", null),
+            "availMem" to prefs.getLong("availMem", 0L),
+            "totalMem" to prefs.getLong("totalMem", 0L),
+            "nativeHeap" to prefs.getLong("nativeHeap", 0L),
+            "javaHeapUsed" to prefs.getLong("javaHeapUsed", 0L),
+            "modelState" to prefs.getString("modelState", null)
+        )
     }
 
     private fun emitProgress(

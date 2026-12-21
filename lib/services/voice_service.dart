@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import 'audio_output_coordinator.dart';
 import 'edge_tts_service.dart';
 import 'settings_service.dart';
 
@@ -227,17 +228,36 @@ class VoiceService with WidgetsBindingObserver {
 
       final dynamic voices = await _tts.getVoices;
       if (voices is List) {
+        final preferFemale = profile == 'friday' || profile == 'de_female';
+        Map<dynamic, dynamic>? fallbackVoice;
         for (final voice in voices.whereType<Map>()) {
           final locale = (voice['locale'] ?? '').toString().toLowerCase();
-          if (locale == settings.speechLocale.toLowerCase() &&
-              (voice['name']?.toString().toLowerCase().contains('male') ??
-                  false)) {
+          if (locale != settings.speechLocale.toLowerCase() &&
+              !locale.startsWith(settings.appLanguage)) {
+            continue;
+          }
+          fallbackVoice ??= voice;
+          final name = voice['name']?.toString().toLowerCase() ?? '';
+          final isFemale = name.contains('female') ||
+              name.contains('katja') ||
+              name.contains('anna');
+          final isMale = name.contains('male') ||
+              name.contains('conrad') ||
+              name.contains('stefan');
+          if ((preferFemale && isFemale) || (!preferFemale && isMale)) {
             await _tts.setVoice({
               'name': voice['name'].toString(),
               'locale': voice['locale'].toString(),
             });
+            fallbackVoice = null;
             break;
           }
+        }
+        if (fallbackVoice != null) {
+          await _tts.setVoice({
+            'name': fallbackVoice['name'].toString(),
+            'locale': fallbackVoice['locale'].toString(),
+          });
         }
       }
 
@@ -397,7 +417,7 @@ class VoiceService with WidgetsBindingObserver {
         .trim();
   }
 
-  Future<void> speak(String text) async {
+  Future<void> speak(String text, {String? requestId}) async {
     final clean = sanitizeForSpeech(text);
     if (clean.isEmpty) return;
 
@@ -409,6 +429,7 @@ class VoiceService with WidgetsBindingObserver {
 
     await stopSpeaking();
     isSpeaking.value = true;
+    final activeRequestId = requestId;
 
     try {
       // 1. Try Ultra-Realistic Studio Neural Voice if enabled
@@ -426,6 +447,11 @@ class VoiceService with WidgetsBindingObserver {
       // 2. Fall back to local FlutterTts (offline safe)
       await initTts();
       if (!_ttsReady) {
+        return;
+      }
+      if (activeRequestId != null &&
+          activeRequestId !=
+              AudioOutputCoordinator.instance.activeRequestId) {
         return;
       }
       try {

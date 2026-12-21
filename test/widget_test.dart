@@ -319,7 +319,7 @@ void main() {
       expect(settings.provider, 'on_device');
       expect(settings.model, 'device-auto');
       expect(settings.localFirstPrivacyMode, isTrue);
-      expect(settings.jarvisVoice, 'paul');
+      expect(settings.jarvisVoice, 'de_male');
       // German is the default app language, so the default neural voice is
       // German and no English voice is selected implicitly.
       expect(settings.appLanguage, 'de');

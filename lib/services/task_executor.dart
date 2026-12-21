@@ -351,6 +351,20 @@ class TaskExecutor extends ChangeNotifier {
         return status;
       }
 
+      if (!_looksLikeDeviceTask(goal)) {
+        try {
+          final reply = await _ai.chat(message: goal);
+          _log(ChatMessage.agent(reply));
+          status = TaskStatus.success;
+          _terminalReason = null;
+          return status;
+        } on AiException catch (e) {
+          _log(ChatMessage.error(e.message));
+          status = TaskStatus.failed;
+          return status;
+        }
+      }
+
       // Check screen-control readiness before asking for confirmation or
       // consuming model work.
       final accessibility = await _automation.getAccessibilityStatus();
@@ -841,5 +855,32 @@ class TaskExecutor extends ChangeNotifier {
     _activeAiCancellation = null;
     notifyListeners();
     _broadcastOverlay();
+  }
+
+  bool _looksLikeDeviceTask(String goal) {
+    final lower = goal.toLowerCase().trim();
+    const markers = <String>[
+      'open ',
+      'öffne',
+      'oeffne',
+      'play ',
+      'spiel',
+      'install',
+      'click',
+      'tippe',
+      'scroll',
+      'swipe',
+      'send ',
+      'sende',
+      'call ',
+      'ruf ',
+      'starte ',
+      'launch',
+      'youtube',
+      'spotify',
+      'whatsapp',
+      'screenshot',
+    ];
+    return markers.any(lower.contains);
   }
 }

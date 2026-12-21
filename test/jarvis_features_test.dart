@@ -334,7 +334,7 @@ void main() {
     test('Generates morning briefing and evening routines', () async {
       final routines = RoutineAutomationService.instance;
       final morning = await routines.executeMorningRoutine();
-      expect(morning, contains('Good morning, sir'));
+      expect(morning.toLowerCase(), anyOf(contains('good morning'), contains('guten morgen')));
 
       final evening = await routines.executeEveningRoutine();
       expect(evening, contains('Night Protocol'));

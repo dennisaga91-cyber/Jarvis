@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'package:intl/intl.dart';
 
 import '../../models/task_history_entry.dart';
+import '../../services/audio_output_coordinator.dart';
 import '../../services/calendar_reminder_service.dart';
+import '../../services/crash_diagnostics_service.dart';
 import '../../services/jarvis_service.dart';
 import '../../services/notes_knowledge_service.dart';
 import '../../services/proactive_agent_service.dart';
@@ -285,6 +288,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
       body: Column(
         children: [
+          if (CrashDiagnosticsService.instance.startupExplanation != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(
+                CrashDiagnosticsService.instance.startupExplanation!,
+                style: TextStyle(
+                  color: theme.colorScheme.error,
+                  fontSize: 12,
+                  height: 1.35,
+                ),
+              ),
+            ),
           _modeSwitcher(theme),
           if (!_serviceEnabled &&
               (_mode == AppMode.agent || _mode == AppMode.jarvis))
@@ -888,6 +903,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       isBusy: _busy,
       onModeChanged: (mode) {
         final previousMode = _mode;
+        unawaited(AudioOutputCoordinator.instance.interrupt(reason: 'mode_change'));
         setState(() => _mode = mode);
         SettingsService.instance.setAppMode(mode);
         if (mode == AppMode.jarvis) {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../generated/l10n/app_localizations.dart';
 import '../../services/ai_service.dart';
+import '../../services/crash_diagnostics_service.dart';
 import '../../services/conversational_memory_service.dart';
 import '../../services/diagnostic_report.dart';
 import '../../services/screen_automation_service.dart';
@@ -48,6 +49,7 @@ class _SystemDiagnosticsScreenState extends State<SystemDiagnosticsScreen>
       _error = null;
     });
     try {
+      await CrashDiagnosticsService.instance.evaluatePreviousProcessExit();
       final values = await Future.wait<Object?>([
         SystemDiagnosticsService.instance.getDiagnostics(),
         ScreenAutomationService.instance.getAccessibilityStatus(),
@@ -171,6 +173,26 @@ class _SystemDiagnosticsScreenState extends State<SystemDiagnosticsScreen>
                           .openAccessibilitySettings(),
                       icon: const Icon(Icons.settings_accessibility),
                       label: Text(strings.openAccessibility),
+                    ),
+                  ],
+                ),
+                _section(
+                  context,
+                  'Crash-Diagnose',
+                  [
+                    _row(
+                      'Letzter Prozessabbruch',
+                      CrashDiagnosticsService.instance.startupExplanation ??
+                          'Kein unerwarteter Abbruch erkannt',
+                    ),
+                    _row(
+                      'Letzter Schritt',
+                      '${CrashDiagnosticsService.instance.lastBreadcrumb['lastStep'] ?? '–'}',
+                    ),
+                    _row(
+                      'Modell / Runtime',
+                      '${CrashDiagnosticsService.instance.lastBreadcrumb['modelId'] ?? '–'} · '
+                          '${CrashDiagnosticsService.instance.lastBreadcrumb['runtime'] ?? 'LiteRT-LM'}',
                     ),
                   ],
                 ),

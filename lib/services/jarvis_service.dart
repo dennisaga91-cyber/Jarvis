@@ -94,7 +94,7 @@ class JarvisService extends ChangeNotifier {
   String _lastUserSpeech = '';
   String get lastUserSpeech => _lastUserSpeech;
 
-  String _lastJarvisSpeech = 'At your service, sir. Say "Hey Jarvis" anytime.';
+  String _lastJarvisSpeech = 'Bereit. Sag „Hey Jarvis“, wenn du mich brauchst.';
   String get lastJarvisSpeech => _lastJarvisSpeech;
 
   String _statusMessage = 'STANDBY // SAY "HEY JARVIS"';

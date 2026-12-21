@@ -8,6 +8,7 @@ import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'app.dart';
 import 'overlay/overlay_app.dart';
 import 'services/calendar_reminder_service.dart';
+import 'services/crash_diagnostics_service.dart';
 import 'services/diagnostic_report.dart';
 import 'services/hermes_evolution_service.dart';
 import 'services/jarvis_service.dart';
@@ -36,6 +37,7 @@ Future<void> main() async {
   await CalendarReminderService.instance.init();
   await TodoService.instance.init();
   ModuleRegistry.instance.ensureDefaultsRegistered();
+  await CrashDiagnosticsService.instance.evaluatePreviousProcessExit();
 
   if (settings.jarvisAlwaysOn) {
     JarvisService.instance.ensureAlwaysOnRunning();
