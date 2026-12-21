@@ -346,7 +346,12 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
-        onDeviceAiManager?.shutdown()
+        // Keep the process-wide runtime alive across Activity/engine recreation.
+        // Shutting it down here raced with the next configureFlutterEngine and
+        // could leave a second manager loading the same native model.
+        if (isFinishing) {
+            onDeviceAiManager?.releaseEngine()
+        }
         onDeviceAiManager = null
         stopNativeListening()
         try {
@@ -960,6 +965,14 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun lastNativeBreadcrumb(): Map<String, Any?> {
+        return try {
+            OnDeviceAiManager.shared(applicationContext).lastBreadcrumb()
+        } catch (_: Throwable) {
+            emptyMap()
+        }
+    }
+
     /**
      * [ApplicationExitInfo.reasonCodeToString] is a hidden platform method, so the
      * public reason constants are mapped here. The numeric [ApplicationExitInfo.getReason]
@@ -1007,7 +1020,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
-        onDeviceAiManager = OnDeviceAiManager(applicationContext).also {
+        onDeviceAiManager = OnDeviceAiManager.shared(applicationContext).also {
             it.attach(flutterEngine.dartExecutor.binaryMessenger)
         }
 
@@ -1015,11 +1028,11 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "com.privateagent/crash_diagnostics"
         ).setMethodCallHandler { call, result ->
-            if (call.method != "getProcessExitReasons") {
-                result.notImplemented()
-                return@setMethodCallHandler
+            when (call.method) {
+                "getProcessExitReasons" -> result.success(historicalProcessExitReasons())
+                "getLastNativeBreadcrumb" -> result.success(lastNativeBreadcrumb())
+                else -> result.notImplemented()
             }
-            result.success(historicalProcessExitReasons())
         }
 
         MethodChannel(

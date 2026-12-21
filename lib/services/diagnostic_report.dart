@@ -18,6 +18,10 @@ class DiagnosticReport {
   /// Last redacted Flutter framework or platform-dispatcher error, if any.
   static String? get lastFlutterError => _lastFlutterError;
 
+  /// Cached Android process-exit reasons from the last refresh.
+  static List<Map<String, Object?>> get processExitReasons =>
+      List<Map<String, Object?>>.unmodifiable(_processExitReasons);
+
   /// Stores a redacted technical summary. Prompts and secrets are not kept.
   static void recordFlutterError(Object error, StackTrace? stack) {
     final message = redactValue(error.toString());

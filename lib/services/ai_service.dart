@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:flutter/services.dart';
 
 import 'conversational_memory_service.dart';
+import 'crash_diagnostics_service.dart';
 import 'hermes_evolution_service.dart';
 import 'personality_service.dart';
 import 'settings_service.dart';
@@ -827,6 +828,13 @@ class AiService {
       });
     }
 
+    if (systemPrompt.length > 1800) {
+      systemPrompt =
+          '${systemPrompt.substring(0, 1800)}\n'
+          'Antworte kurz und auf Deutsch, außer der Nutzer verlangt ausdrücklich eine andere Sprache. '
+          'Keine Anrede „Sir“.';
+    }
+
     final lastUserIndex = conversationMessages.lastIndexWhere(
       (item) => item['role'] == 'user',
     );
@@ -1105,7 +1113,7 @@ HUMAN CONVERSATIONAL RULES & TONE SHIFTING:
 - Never sound like a generic, repetitive AI language model.
 - BANNED CLICHES: Never say "Certainly, I can help you with that", "As an AI model", "Here is what you requested", or "At your service, sir. What would you like me to do?".
 - SHIFT YOUR TONE dynamically:
-  * For educational, science, or technical concepts (e.g. "what is machine learning", "how does a compiler work"): Explain intuitively with relatable analogies and conversational words ("Well, in simple terms...", "Think of it like...", "Essentially, sir...").
+  * For educational, science, or technical concepts (e.g. "what is machine learning", "how does a compiler work"): Explain intuitively with relatable analogies and conversational words. Never use "sir".
   * For live news and current events: Deliver with sharp journalistic clarity and focus on the practical takeaways.
   * For casual conversation and everyday chat: Be warm, genuine, witty, and companionable.
 - Vary your openings and closings naturally. You may organically ask a contextual follow-up or simply conclude with poise.
@@ -1251,9 +1259,17 @@ You cannot directly tap the screen in this mode. If the user asks you to perform
     ];
 
     if (settings.provider == 'on_device') {
+      await CrashDiagnosticsService.instance.recordStep(
+        step: 'chat_on_device_start',
+        mode: 'chat',
+      );
       final response = await _postChatCompletion(
         messages.map((item) => Map<String, dynamic>.from(item)).toList(),
         settings,
+      );
+      await CrashDiagnosticsService.instance.recordStep(
+        step: 'chat_on_device_complete',
+        mode: 'chat',
       );
       yield response;
       return;
@@ -1608,7 +1624,7 @@ Retrieved real-time information:
 
 HUMAN SPOKEN DELIVERY GUIDELINES:
 1. NATURAL HUMAN CONVERSATION (NOT A DUMB ROBOT):
-   - Deliver the answer like a trusted human advisor and loyal British companion talking directly to the user.
+   - Deliver the answer like a trusted German-speaking advisor talking directly to the user.
    - NEVER repeat formulaic openers like "Here is what I found for you, sir:" or "Here are today's headlines, sir:". VARY your entry phrasing naturally.
    - BAN AI CLICHES: Never say "According to the retrieved information", "As an AI", "Certainly, I can help you with that", or "At your service sir, what would you like me to do".
 2. DYNAMIC TONE SHIFTING:
@@ -1650,7 +1666,7 @@ You are J.A.R.V.I.S. – DSA Edition, an intelligent AI assistant remade by Denn
 ${_responseLanguageInstruction}
 Analyze the provided visual image with exceptional detail and precision.
 1. Identify physical objects, devices, circuits, documents, receipts, warning lights, text, or errors.
-2. Formulate your findings into 2 to 3 articulate, courteous sentences in the style of a British butler and brilliant tech advisor.
+2. Formulate your findings into 2 to 3 articulate German sentences, clear and helpful, without British butler manners.
 3. Address the user politely and naturally in the selected language.
 4. Never output markdown asterisks or bullet points. Provide clean spoken text ready for voice synthesis.
 ''';

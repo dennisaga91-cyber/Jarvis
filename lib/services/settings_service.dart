@@ -653,8 +653,10 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Voice profile: 'paul' (British Jarvis), 'friday' (Irish), 'stark' (US), 'kip' (Deep), 'cortana' (Smooth).
-  String get jarvisVoice => _prefs?.getString('jarvis_voice') ?? 'paul';
+  /// Voice profile: 'de_male' / 'de_female' for German, plus legacy English ids.
+  String get jarvisVoice =>
+      _prefs?.getString('jarvis_voice') ??
+      (appLanguage == 'de' ? 'de_male' : 'paul');
   Future<void> setJarvisVoice(String value) async {
     await _prefs?.setString('jarvis_voice', value);
     notifyListeners();
@@ -665,7 +667,9 @@ class SettingsService extends ChangeNotifier {
   String get jarvisNeuralVoice =>
       _prefs?.getString('jarvis_neural_voice') ??
       switch (appLanguage) {
-        'de' => 'de-DE-ConradNeural',
+        'de' => jarvisVoice == 'de_female'
+            ? 'de-DE-KatjaNeural'
+            : 'de-DE-ConradNeural',
         'tr' => 'tr-TR-AhmetNeural',
         _ => 'en-GB-RyanNeural',
       };

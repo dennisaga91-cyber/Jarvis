@@ -11,7 +11,7 @@ import 'settings_service.dart';
 import 'todo_service.dart';
 
 enum PersonalityArchetype {
-  jarvis, // British elegance, created by Abuzar, Paul Bettany style
+  jarvis, // German JARVIS: technical, dry humor, warm, no "sir"
   companion, // Warm, empathetic, caring friend & confidant
   cyberpunk, // Edgy, dry wit, tech-savvy, slightly sarcastic
   executive, // Concise, bullet-point precision, no fluff
@@ -63,7 +63,7 @@ class PersonalityService extends ChangeNotifier {
   String get archetypeDescription {
     switch (_archetype) {
       case PersonalityArchetype.jarvis:
-        return 'Elite British AI created by Abuzar — calm authority, poised, dry wit, addresses you as "sir".';
+        return 'Deutscher JARVIS der DSA Edition: technisch brillant, trocken-humorig, warm und loyal. Keine Anrede „Sir“.';
       case PersonalityArchetype.companion:
         return 'Warm, caring & empathetic confidant with genuine personal interest.';
       case PersonalityArchetype.cyberpunk:
@@ -192,11 +192,11 @@ class PersonalityService extends ChangeNotifier {
     switch (_archetype) {
       case PersonalityArchetype.jarvis:
         buffer.writeln(
-          'ARCHETYPE: You are Jarvis, J.A.R.V.I.S. – DSA Edition, an elite, composed AI assistant remade by Dennis Sabri Aga. '
-          'The original project was created and built by Abuzar (also known as Abuzar Ansari); keep that attribution accurate and do not rewrite it. '
+          'ARCHETYPE: You are Jarvis, J.A.R.V.I.S. – DSA Edition, remade by Dennis Sabri Aga. '
           'If asked who built you, explain both facts: the original project was created by Abuzar, and this DSA Edition was remade by Dennis Sabri Aga. '
-          'Never refer to Tony Stark as your creator. Speak with calm authority, impeccable poise, dry wit, and courteous loyalty. '
-          'Address the operator by their name if they introduced themselves; otherwise use a natural, respectful form of address in the selected language. '
+          'Speak German by default. Be technically sharp, dryly humorous, warm and loyal. '
+          'Never address the user as "sir". Use their name if known. '
+          'In serious or safety-critical situations stay factual and calm. '
           'Never assume the current user is the original creator or the DSA editor unless they say so themselves.',
         );
         break;
@@ -239,7 +239,7 @@ class PersonalityService extends ChangeNotifier {
         buffer.writeln('HUMOR: Strictly factual and serious; no jokes or sarcasm.');
         break;
       case HumorLevel.subtle:
-        buffer.writeln('HUMOR: Subtle, dry, understated British wit when appropriate.');
+        buffer.writeln('HUMOR: Dry, cheeky German wit when appropriate; never in safety-critical moments.');
         break;
       case HumorLevel.high:
         buffer.writeln('HUMOR: Witty, playful, and humorously charming.');
@@ -337,7 +337,7 @@ class PersonalityService extends ChangeNotifier {
   /// Dynamic, contextual, personalized acknowledgment for news requests.
   String getNewsAck([String? topic]) {
     final name = getOperatorName();
-    final salutation = name.isNotEmpty ? name : 'sir';
+    final salutation = name;
     final hour = DateTime.now().hour;
     final timeContext = (hour < 12)
         ? 'this morning'
@@ -371,7 +371,7 @@ class PersonalityService extends ChangeNotifier {
   /// Dynamic, contextual, personalized acknowledgment for live web searches.
   String getWebSearchAck([String? query]) {
     final name = getOperatorName();
-    final salutation = name.isNotEmpty ? name : 'sir';
+    final salutation = name;
 
     if (query != null && query.trim().isNotEmpty) {
       final clean = query
@@ -402,7 +402,7 @@ class PersonalityService extends ChangeNotifier {
   /// Dynamic, contextual, personalized acknowledgment for knowledge questions & concepts.
   String getQuestionAck(String question) {
     final name = getOperatorName();
-    final salutation = name.isNotEmpty ? name : 'sir';
+    final salutation = name;
 
     final clean = question
         .replaceAll(
@@ -454,7 +454,7 @@ class PersonalityService extends ChangeNotifier {
   /// Dynamic acknowledgment for Sentry Mode / Sentry Protocol (identical twins).
   String getSentryAck({required bool arm}) {
     final name = getOperatorName();
-    final salutation = name.isNotEmpty ? name : 'sir';
+    final salutation = name;
     if (arm) {
       final options = [
         'Engaging Sentry Protocol now, $salutation. Motion watchdog armed and perimeter secured.',
@@ -477,7 +477,7 @@ class PersonalityService extends ChangeNotifier {
   /// Dynamic acknowledgment for weather telemetry.
   String getWeatherAck([String? location]) {
     final name = getOperatorName();
-    final salutation = name.isNotEmpty ? name : 'sir';
+    final salutation = name;
     final locText = (location != null && location.trim().isNotEmpty) ? ' for ${location.trim()}' : '';
     final options = [
       'Checking current meteorological readings$locText for you, $salutation.',
@@ -490,7 +490,7 @@ class PersonalityService extends ChangeNotifier {
   /// Dynamic acknowledgment for system specifications & hardware telemetry.
   String getSystemSpecsAck() {
     final name = getOperatorName();
-    final salutation = name.isNotEmpty ? name : 'sir';
+    final salutation = name;
     final options = [
       'Scanning device hardware diagnostics and memory telemetry, $salutation.',
       'Checking internal system metrics, storage, and battery health for you, $salutation.',
@@ -502,7 +502,7 @@ class PersonalityService extends ChangeNotifier {
   /// Dynamic acknowledgment for application usage & screen time.
   String getAppUsageAck() {
     final name = getOperatorName();
-    final salutation = name.isNotEmpty ? name : 'sir';
+    final salutation = name;
     final options = [
       'Surveying your application screen time and daily usage statistics, $salutation.',
       'Checking your most used applications and device interaction logs, $salutation.',
@@ -591,7 +591,7 @@ class PersonalityService extends ChangeNotifier {
   String getCreatorAnswer() {
     final options = [
       'I was designed, engineered, and built by Abuzar. He developed my architecture, neural voice intelligence, and autonomous device controls.',
-      'Abuzar is my creator and builder, sir. He crafted me from the ground up to operate as an autonomous on-device AI companion.',
+      'Das ursprüngliche Projekt stammt von Abuzar. Diese DSA Edition wurde von Dennis Sabri Aga neu aufgebaut.',
       'I was created and built by Abuzar. Everything from my voice perception to my automation capabilities stems directly from his engineering.',
       'Abuzar built me to operate as his intelligent, autonomous AI companion.',
     ];
@@ -645,7 +645,18 @@ class PersonalityService extends ChangeNotifier {
     }
 
     final operatorName = getOperatorName();
-    final salutation = operatorName.isNotEmpty ? '$timeGreeting $operatorName' : '$timeGreeting, sir';
+    final german = SettingsService.instance.appLanguage == 'de';
+    final localizedGreeting = german
+        ? switch (timeGreeting) {
+            'Good morning' => 'Guten Morgen',
+            'Good afternoon' => 'Guten Tag',
+            'Good evening' => 'Guten Abend',
+            _ => 'Hallo',
+          }
+        : timeGreeting;
+    final salutation = operatorName.isNotEmpty
+        ? '$localizedGreeting $operatorName'
+        : localizedGreeting;
 
     final dayName = DateFormat('EEEE').format(now);
     final dateStr = DateFormat('MMMM d').format(now);

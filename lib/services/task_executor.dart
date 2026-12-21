@@ -20,6 +20,7 @@ import 'skill_memory_service.dart';
 import 'system_control_service.dart';
 import 'security_alert_service.dart';
 import 'voice_service.dart';
+import '../studio/studio_assistant_bridge.dart';
 
 enum ExecutorState { idle, running, paused }
 
@@ -233,6 +234,17 @@ class TaskExecutor extends ChangeNotifier {
     _log(ChatMessage.user(message));
     notifyListeners();
 
+    final studioHandled = await StudioAssistantBridge.tryHandle(message);
+    if (studioHandled != null) {
+      _log(ChatMessage.agent(studioHandled.reply));
+      _chatHistory.add({'role': 'user', 'content': message});
+      _chatHistory.add({'role': 'assistant', 'content': studioHandled.reply});
+      _chatBusy = false;
+      notifyListeners();
+      _broadcastOverlay();
+      return;
+    }
+
     final agentMsg = ChatMessage.agent('');
     _log(agentMsg);
     notifyListeners();
@@ -331,6 +343,28 @@ class TaskExecutor extends ChangeNotifier {
 
     TaskStatus status = TaskStatus.failed;
     try {
+      final studioHandled = await StudioAssistantBridge.tryHandle(goal);
+      if (studioHandled != null) {
+        _log(ChatMessage.agent(studioHandled.reply));
+        status = TaskStatus.success;
+        _terminalReason = null;
+        return status;
+      }
+
+      if (!_looksLikeDeviceTask(goal)) {
+        try {
+          final reply = await _ai.chat(message: goal);
+          _log(ChatMessage.agent(reply));
+          status = TaskStatus.success;
+          _terminalReason = null;
+          return status;
+        } on AiException catch (e) {
+          _log(ChatMessage.error(e.message));
+          status = TaskStatus.failed;
+          return status;
+        }
+      }
+
       // Check screen-control readiness before asking for confirmation or
       // consuming model work.
       final accessibility = await _automation.getAccessibilityStatus();
@@ -821,5 +855,32 @@ class TaskExecutor extends ChangeNotifier {
     _activeAiCancellation = null;
     notifyListeners();
     _broadcastOverlay();
+  }
+
+  bool _looksLikeDeviceTask(String goal) {
+    final lower = goal.toLowerCase().trim();
+    const markers = <String>[
+      'open ',
+      'öffne',
+      'oeffne',
+      'play ',
+      'spiel',
+      'install',
+      'click',
+      'tippe',
+      'scroll',
+      'swipe',
+      'send ',
+      'sende',
+      'call ',
+      'ruf ',
+      'starte ',
+      'launch',
+      'youtube',
+      'spotify',
+      'whatsapp',
+      'screenshot',
+    ];
+    return markers.any(lower.contains);
   }
 }

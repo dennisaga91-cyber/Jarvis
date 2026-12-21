@@ -344,11 +344,10 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
   // ---------------------------------------------------------------------------
   Widget _voiceCard(ThemeData theme) {
     final neuralVoiceOptions = [
-      ('en-GB-RyanNeural', 'Ryan (British Neural - Authentic Jarvis)', 'Paul Bettany style, warm, articulate & human'),
-      ('en-GB-ThomasNeural', 'Thomas (British Neural - Conversational)', 'Natural UK cadence and smooth phrasing'),
-      ('en-US-GuyNeural', 'Guy (US Neural - Studio Male)', 'Polished, authoritative US broadcaster tone'),
-      ('en-US-ChristopherNeural', 'Christopher (US Neural - Confident)', 'Direct, crisp and focused'),
-      ('en-IE-EmilyNeural', 'Emily (Irish Neural - F.R.I.D.A.Y.)', 'Charming, brisk Irish accent'),
+      ('de-DE-ConradNeural', 'Conrad (Deutsch, männlich)', 'Natürliche deutsche Aussprache, de-DE'),
+      ('de-DE-KatjaNeural', 'Katja (Deutsch, weiblich)', 'Natürliche deutsche Aussprache, de-DE'),
+      ('en-GB-RyanNeural', 'Ryan (Englisch, optional)', 'Nur wenn Englisch aktiv ist'),
+      ('en-US-GuyNeural', 'Guy (Englisch, optional)', 'Nur wenn Englisch aktiv ist'),
     ];
 
     return Card(
