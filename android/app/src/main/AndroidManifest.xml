@@ -51,7 +51,6 @@
     <application
         android:label="${appLabel}"
         android:name="${applicationName}"
-        android:largeHeap="true"
         android:localeConfig="@xml/locales_config"
         android:allowBackup="false"
         android:usesCleartextTraffic="true"

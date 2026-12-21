@@ -368,6 +368,7 @@ class OnDeviceAiManager(context: Context) :
                 modelPreferences.edit().putString(SELECTED_MODEL_KEY, variant.id).apply()
                 mainHandler.post { result.success(statusSnapshot()) }
             } catch (error: Throwable) {
+                if (!OnDeviceInferenceGuard.isRecoverable(error)) throw error
                 val failure = failureFor(error)
                 lastError = failure.message
                 mainHandler.post {
@@ -698,16 +699,25 @@ class OnDeviceAiManager(context: Context) :
 
                 val needsVision = imageBase64.isNotEmpty()
                 val needsAudio = audioBase64.isNotEmpty()
-                val loadedEngineCanServe = engine != null &&
-                    engineModelId == variant.id &&
-                    (!needsVision || engineSupportsVision) &&
-                    (!needsAudio || engineSupportsAudio)
-                // Stop before LiteRT-LM allocates when free RAM cannot hold the
-                // selected model. totalMem alone misses a 3.66 GB E4B load on
-                // a device that only has about 3.16 GB available. A model that
-                // is already loaded does not allocate again for a text turn.
-                if (!loadedEngineCanServe) {
-                    assertSufficientFreeRam(variant)
+                // A healthy loaded engine can answer without another allocation.
+                // Anything else, including a faulted engine, must pass the free-RAM
+                // preflight before LiteRT-LM constructs a new engine.
+                val memoryBeforeLoad = readMemorySnapshot()
+                when (
+                    planNextInference(
+                        currentEngineState(),
+                        variant.id,
+                        needsVision,
+                        needsAudio,
+                        hasSufficientFreeRam(variant, memoryBeforeLoad)
+                    )
+                ) {
+                    NextInferenceStep.RejectInsufficientRam -> throw OnDeviceAiException(
+                        "ON_DEVICE_INSUFFICIENT_RAM",
+                        insufficientRamMessage(variant, memoryBeforeLoad)
+                    )
+                    NextInferenceStep.ReuseLoadedEngine,
+                    NextInferenceStep.AllocateAfterRamCheck -> Unit
                 }
                 val activeEngine = ensureEngine(
                     variant,
@@ -773,9 +783,15 @@ class OnDeviceAiManager(context: Context) :
 
                 completeInferenceRequest(request, response = response)
             } catch (error: Throwable) {
+                if (!OnDeviceInferenceGuard.isRecoverable(error)) throw error
                 val failure = failureFor(error, userMessage)
-                lastError = failure.message
-                if (engine == null) {
+                val before = currentEngineState()
+                val after = before.afterRecoverableFailure(error)
+                if (after != before) {
+                    // Inference OOM drops the live engine immediately. The next
+                    // request cannot reuse it and must pass the RAM preflight.
+                    applyDiscardedEngine(after)
+                } else if (!before.present) {
                     initializingModelId = null
                     modelState = if (failure.code == "ON_DEVICE_INSUFFICIENT_RAM") {
                         "unavailable"
@@ -783,6 +799,7 @@ class OnDeviceAiManager(context: Context) :
                         "faulted"
                     }
                 }
+                lastError = failure.message
                 completeInferenceRequest(request, failure.code, failure.message)
             } finally {
                 finishInferenceRequest(request)
@@ -874,10 +891,7 @@ class OnDeviceAiManager(context: Context) :
         needsAudio: Boolean
     ): Engine {
         engine?.let {
-            val reusable = engineModelId == variant.id &&
-                (!needsVision || engineSupportsVision) &&
-                (!needsAudio || engineSupportsAudio)
-            if (reusable) return it
+            if (currentEngineState().canServe(variant.id, needsVision, needsAudio)) return it
             closeEngine()
         }
 
@@ -910,6 +924,7 @@ class OnDeviceAiManager(context: Context) :
                 )
                 return compactEngine
             } catch (error: Throwable) {
+                if (!OnDeviceInferenceGuard.isRecoverable(error)) throw error
                 markEngineFaulted(loadStartedAt, error)
                 throw failureFor(error)
             }
@@ -939,6 +954,7 @@ class OnDeviceAiManager(context: Context) :
             )
             return gpuEngine
         } catch (gpuError: Throwable) {
+            if (!OnDeviceInferenceGuard.isRecoverable(gpuError)) throw gpuError
             // A failed GPU init can already have reserved a large native heap.
             // LiteRT-LM engines whose initialization failed must not be closed.
             // Do not allocate a second full engine after OOM, and re-check free
@@ -981,6 +997,7 @@ class OnDeviceAiManager(context: Context) :
                 lastError = "GPU backend unavailable; using CPU."
                 return cpuEngine
             } catch (cpuError: Throwable) {
+                if (!OnDeviceInferenceGuard.isRecoverable(cpuError)) throw cpuError
                 markEngineFaulted(loadStartedAt, cpuError)
                 throw failureFor(cpuError)
             }
@@ -1084,6 +1101,7 @@ class OnDeviceAiManager(context: Context) :
                 closeEngine()
                 mainHandler.post { result.success(statusSnapshot()) }
             } catch (error: Throwable) {
+                if (!OnDeviceInferenceGuard.isRecoverable(error)) throw error
                 val failure = failureFor(error)
                 lastError = failure.message
                 mainHandler.post {
@@ -1107,12 +1125,41 @@ class OnDeviceAiManager(context: Context) :
                 forgetVerifiedModel(target)
                 mainHandler.post { result.success(statusSnapshot()) }
             } catch (error: Throwable) {
+                if (!OnDeviceInferenceGuard.isRecoverable(error)) throw error
                 val failure = failureFor(error)
                 lastError = failure.message
                 mainHandler.post {
                     result.error(failure.code, failure.message, null)
                 }
             }
+        }
+    }
+
+    private fun currentEngineState(): LoadedEngineState = LoadedEngineState(
+        present = engine != null,
+        modelState = modelState,
+        modelId = engineModelId,
+        supportsVision = engineSupportsVision,
+        supportsAudio = engineSupportsAudio
+    )
+
+    /**
+     * Drops a live engine after inference ran out of memory. Fields are cleared
+     * before close so a later request cannot reuse this instance. close() is
+     * allowed to fail with OOM, a linkage error, or an Exception; fatal JVM
+     * errors still propagate. This method does not allocate a replacement.
+     */
+    private fun applyDiscardedEngine(state: LoadedEngineState) {
+        val current = engine
+        engine = null
+        engineModelId = null
+        engineSupportsVision = false
+        engineSupportsAudio = false
+        initializingModelId = null
+        activeBackend = "not loaded"
+        modelState = state.modelState
+        if (current != null) {
+            runProtectedEngineClose { current.close() }
         }
     }
 
@@ -1140,7 +1187,8 @@ class OnDeviceAiManager(context: Context) :
                 lowMemory = memoryInfo.lowMemory,
                 known = memoryInfo.totalMem > 0L
             )
-        } catch (_: Throwable) {
+        } catch (error: Throwable) {
+            if (!OnDeviceInferenceGuard.isRecoverable(error)) throw error
             MemorySnapshot(
                 availMem = 0L,
                 totalMem = 0L,
@@ -1194,6 +1242,7 @@ class OnDeviceAiManager(context: Context) :
 
     private fun failureFor(error: Throwable, prompt: String = ""): OnDeviceAiException {
         if (error is OnDeviceAiException) return error
+        if (!OnDeviceInferenceGuard.isRecoverable(error)) throw error
         if (error is OutOfMemoryError) {
             return OnDeviceAiException(
                 "ON_DEVICE_OOM",
@@ -1202,7 +1251,7 @@ class OnDeviceAiManager(context: Context) :
                     "Es erfolgt kein Wechsel zu einem Cloud-Modell."
             )
         }
-        if (error is UnsatisfiedLinkError || error is Error) {
+        if (error is LinkageError) {
             return OnDeviceAiException(
                 "ON_DEVICE_AI_FAILED",
                 "Die lokale Inferenz ist fehlgeschlagen (${error.javaClass.simpleName}). " +
@@ -1244,7 +1293,8 @@ class OnDeviceAiManager(context: Context) :
         inferenceExecutor.execute {
             try {
                 closeEngine()
-            } catch (_: Throwable) {
+            } catch (error: Throwable) {
+                if (!OnDeviceInferenceGuard.isRecoverable(error)) throw error
             } finally {
                 inferenceExecutor.shutdown()
             }
